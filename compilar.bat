@@ -41,6 +41,22 @@ if defined SUBST_DRIVE (
   echo Pasta com espacos: compilando a partir de %SUBST_DRIVE%\%PROJ_NAME%
 )
 
+rem Uma tentativa antiga, compilada da raiz de uma unidade, deixou um
+rem CMakeLists.txt sem nome de projeto ("project()"). O PlatformIO so cria
+rem esses arquivos quando faltam, entao apaga os gerados com defeito.
+if exist "%PROJ%\CMakeLists.txt" (
+  findstr /c:"project()" "%PROJ%\CMakeLists.txt" >nul 2>nul
+  if not errorlevel 1 (
+    echo Removendo CMakeLists.txt gerado com defeito...
+    del "%PROJ%\CMakeLists.txt"
+    if exist "%PROJ%\src\CMakeLists.txt" (
+      findstr /c:"automatically generated" "%PROJ%\src\CMakeLists.txt" >nul 2>nul
+      if not errorlevel 1 del "%PROJ%\src\CMakeLists.txt"
+    )
+    if exist "%PROJ%\.pio\build\default" rmdir /s /q "%PROJ%\.pio\build\default"
+  )
+)
+
 echo === Compilando firmware ===
 cd /d "%BUILD_DIR%"
 py -3.13 -X utf8 -m platformio run -e default
