@@ -189,6 +189,13 @@ class Page {
     });
   }
 
+  // Extract every image on the page that is not on SD yet (see ImageBlock::prepareExtraction).
+  void prepareImages() const {
+    for (const auto& el : elements) {
+      if (el && el->getTag() == TAG_PageImage) static_cast<const PageImage&>(*el).getImageBlock().prepareExtraction();
+    }
+  }
+
   // Get bounding box of all images on the page (union of image rects)
   // Returns false if no images. Coordinates are relative to page origin.
   bool getImageBoundingBox(int16_t& outX, int16_t& outY, int16_t& outW, int16_t& outH) const {

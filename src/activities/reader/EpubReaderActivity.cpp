@@ -2916,6 +2916,13 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
     drawTextHighlights(*page, orientedMarginTop, orientedMarginLeft);
     renderStatusBar();
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    // Inflating an image needs a 32 KB window that the heap rarely has while the
+    // page is on screen, so lazy extraction mid-render left blank image boxes.
+    // The placeholder is displayed already: lend the framebuffer, extract, redraw.
+    {
+      GfxRenderer::FrameBufferLoan loan(renderer);
+      page->prepareImages();
+    }
     renderer.clearScreen();
   }
 
