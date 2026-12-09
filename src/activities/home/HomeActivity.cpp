@@ -317,8 +317,8 @@ uint32_t fnv1aU32(uint32_t hash, const uint32_t value) {
 }
 
 std::string getCarouselCenterThumbPath(const RecentBook& book) {
-  return UITheme::getCoverThumbPath(book.coverBmpPath, LyraCarouselTheme::kCenterCoverW,
-                                    LyraCarouselTheme::kCenterCoverH);
+  return UITheme::getCoverThumbPath(book.coverBmpPath, LyraCarouselTheme::centerCoverW(),
+                                    LyraCarouselTheme::centerCoverH());
 }
 
 std::string getCarouselLegacyThumbPath(const RecentBook& book) {
@@ -369,7 +369,7 @@ uint8_t getCarouselBookProgressPercent(const RecentBook& recentBook) {
 uint32_t getCarouselFrameHash(const std::vector<RecentBook>& books, const int centerIdx, const int screenWidth,
                               const int screenHeight, const size_t bufferSize, const bool darkMode) {
   uint32_t hash = FNV1A_OFFSET;
-  hash = fnv1aString(hash, "lyra-carousel-frame-v8-visible-books");
+  hash = fnv1aString(hash, "lyra-carousel-frame-v9-visible-books");
   // Carousel styles draw different frames from the same books.
   hash = fnv1aU32(hash, static_cast<uint32_t>(SETTINGS.uiTheme));
   hash = fnv1aU32(hash, static_cast<uint32_t>(screenWidth));
@@ -404,6 +404,26 @@ uint32_t getCarouselFrameHash(const std::vector<RecentBook>& books, const int ce
   };
   if (bookCount >= 3) hashSideCover(books[(centerIdx + bookCount - 1) % bookCount]);
   if (bookCount >= 2) hashSideCover(books[(centerIdx + 1) % bookCount]);
+
+  if (LyraCarouselTheme::showcaseSelected()) {
+    // Lyra Vitrine also draws the second neighbour on each side and the first favourites.
+    if (bookCount >= 5) hashSideCover(books[(centerIdx + bookCount - 2) % bookCount]);
+    if (bookCount >= 4) hashSideCover(books[(centerIdx + 2) % bookCount]);
+    const auto& favorites = FAVORITES.getBooks();
+    const size_t favCount = std::min(favorites.size(), static_cast<size_t>(LyraCarouselTheme::kShowcaseFavoriteCount));
+    hash = fnv1aU32(hash, static_cast<uint32_t>(favCount));
+    for (size_t i = 0; i < favCount; ++i) {
+      hash = fnv1aString(hash, favorites[i].path);
+      hash = fnv1aString(hash, favorites[i].title);
+      hash = fnv1aString(hash, favorites[i].coverBmpPath);
+      const std::string base = favorites[i].coverBmpPath;
+      for (const std::string& thumb :
+           {UITheme::getCoverThumbPath(base, LyraCarouselTheme::kShowcaseCoverW, LyraCarouselTheme::kShowcaseCoverH),
+            UITheme::getCoverThumbPath(base, LyraCarouselTheme::kCenterCoverW, LyraCarouselTheme::kCenterCoverH)}) {
+        hash = fnv1aByte(hash, !base.empty() && Storage.exists(thumb.c_str()) ? 1 : 0);
+      }
+    }
+  }
 
   return hash;
 }
@@ -800,8 +820,8 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
             RenderLock lock(*this);
             {
               const CoverExtractionLoan loan(renderer);
-              generated = isLyraCarouselTheme() ? epub.generateThumbBmp(LyraCarouselTheme::kCenterCoverW,
-                                                                        LyraCarouselTheme::kCenterCoverH)
+              generated = isLyraCarouselTheme() ? epub.generateThumbBmp(LyraCarouselTheme::centerCoverW(),
+                                                                        LyraCarouselTheme::centerCoverH())
                                                 : epub.generateThumbBmp(coverHeight);
             }
           }
@@ -832,7 +852,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
           book.coverBmpPath = xtc.getThumbBmpPath();
           const bool success =
               isLyraCarouselTheme()
-                  ? xtc.generateThumbBmp(LyraCarouselTheme::kCenterCoverW, LyraCarouselTheme::kCenterCoverH) &&
+                  ? xtc.generateThumbBmp(LyraCarouselTheme::centerCoverW(), LyraCarouselTheme::centerCoverH()) &&
                         isValidBmpFile(getCarouselCenterThumbPath(book))
                   : xtc.generateThumbBmp(coverHeight) && isValidHomeCoverPath(book.coverBmpPath, coverHeight);
           if (!success && !isLyraCarouselTheme()) {
@@ -1517,7 +1537,7 @@ bool HomeActivity::handleTouch() {
   if (carouselTheme) {
     // Bottom icon band: a sliding window of up to five shortcuts centred on the
     // selection; geometry shared with LyraCarouselTheme::drawButtonMenu.
-    const int visibleCount = std::min(homeCount, LyraCarouselTheme::kVisibleMenuSlots);
+    const int visibleCount = std::min(homeCount, LyraCarouselTheme::visibleMenuSlots());
     const int windowStart = LyraCarouselTheme::menuWindowStart(homeCount, selectorIndex - recentCount);
     const Rect band = LyraCarouselTheme::menuBandRect(renderer);
     const int tileW = band.width / visibleCount;

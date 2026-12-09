@@ -85,10 +85,10 @@ constexpr ThemeMetrics values = {.batteryWidth = 16,
 class LyraCarouselTheme : public LyraTheme {
  public:
   // Classic: the original carousel (author/title and page dots under the cover,
-  // progress badge on the cover, filled icon highlight).
-  // Showcase ("Lyra Vitrine"): same cover sizes and caches, but title/author
-  // above the cover, a drop shadow behind it, a progress bar with "n/N" under
-  // it and an outlined icon highlight.
+  // progress badge, filled icon highlight).
+  // Showcase ("Lyra Vitrine"): title/author on top, a smaller centre cover
+  // between two angled covers on each side, a "Favorites" row of three covers
+  // and a six-icon band.
   enum class Style : uint8_t { Classic, Showcase };
 
   explicit LyraCarouselTheme(Style style = Style::Classic) : style(style) {}
@@ -105,6 +105,19 @@ class LyraCarouselTheme : public LyraTheme {
   static constexpr int kMenuIconPad = 14;
   static constexpr int kMenuTileHeight = kMenuIconPad + kMenuIconSize + kMenuIconPad;
   static constexpr int kVisibleMenuSlots = 5;
+
+  // Showcase geometry.
+  static constexpr int kShowcaseCoverW = 200;
+  static constexpr int kShowcaseCoverH = 320;
+  static constexpr int kShowcaseMenuSlots = 6;
+  static constexpr int kShowcaseFavoriteCount = 3;
+
+  // The style picked in Settings (Lyra Carousel or Lyra Vitrine); HomeActivity
+  // uses these for thumbnails, the touch grid and the icon band.
+  static bool showcaseSelected();
+  static int centerCoverW();
+  static int centerCoverH();
+  static int visibleMenuSlots();
 
   static void setPreRenderIndex(int index);
 
@@ -139,6 +152,5 @@ class LyraCarouselTheme : public LyraTheme {
 
  private:
   Style style;
-  // Top of the centre cover inside the carousel tile rect for this style.
-  int centerCoverTop(const GfxRenderer& renderer, int rectY) const;
+  void drawShowcase(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks, int centerIdx) const;
 };
