@@ -20,6 +20,7 @@ Import("env")  # noqa: F821 (SCons-injected global)
 import os
 import subprocess
 import sys
+import tempfile
 
 
 PATCH_DIR = os.path.join(env["PROJECT_DIR"], "scripts", "jpegdec_patches")  # noqa: F821
@@ -57,8 +58,43 @@ def _patch_files():
     return patches
 
 
+def _patch_matching_line_endings(jpeg_dir, patch_path):
+    """Return a patch whose line endings match the libdep's jpeg.inl.
+
+    On Windows, Git's core.autocrlf can check out the .patch files and/or the
+    JPEGDEC libdep with CRLF while the other side stays LF; `git apply` then
+    rejects the patch ("patch failed: src/jpeg.inl:1824"). Rewrite a temporary
+    copy of the patch with the same line endings as the target file.
+    """
+    try:
+        with open(os.path.join(jpeg_dir, "src", "jpeg.inl"), "rb") as fh:
+            target_crlf = b"\r\n" in fh.read()
+        with open(patch_path, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return patch_path, None
+    normalized = data.replace(b"\r\n", b"\n")
+    if target_crlf:
+        normalized = normalized.replace(b"\n", b"\r\n")
+    if normalized == data:
+        return patch_path, None
+    fd, tmp_path = tempfile.mkstemp(suffix=".patch")
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(normalized)
+    return tmp_path, tmp_path
+
+
 def _apply_one(jpeg_dir, patch_path):
     name = os.path.basename(patch_path)
+    patch_path, tmp_path = _patch_matching_line_endings(jpeg_dir, patch_path)
+    try:
+        _apply_one_patch(jpeg_dir, patch_path, name)
+    finally:
+        if tmp_path:
+            os.remove(tmp_path)
+
+
+def _apply_one_patch(jpeg_dir, patch_path, name):
     if _git_apply_succeeds(jpeg_dir, patch_path, reverse=True):
         return
     # Fork: a libdep checkout may already carry one of the older, hand-applied
