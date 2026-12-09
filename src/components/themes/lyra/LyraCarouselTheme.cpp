@@ -6,6 +6,7 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -260,8 +261,97 @@ std::string findCarouselThumb(const std::string& coverBmpPath) {
   return {};
 }
 
-// Flat cover (centre and favourites), cropped to fill the tile, with the same
-// tile cache the classic carousel uses.
+// Draws a BMP into columns [x, x + w): column c spans colH[c] pixels from
+// colTop[c]. Each output pixel averages the source pixels that land on it and
+// is re-dithered with a 4x4 Bayer matrix, so shrinking an already-dithered
+// thumbnail keeps its shapes instead of turning into noise (nearest-neighbour
+// sampling of a dithered image aliases badly). The source is cropped to
+// [srcX0, srcX0 + srcCW) x [srcY0, srcY0 + srcCH). Streams one BMP row at a
+// time; the only buffers are one source row and three ints per column.
+bool drawResampledBitmap(GfxRenderer& renderer, const Bitmap& bitmap, const int x, const int w, const int* colTop,
+                         const int* colH, const int srcX0, const int srcCW, const int srcY0, const int srcCH) {
+  static constexpr uint8_t kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  const int srcW = bitmap.getWidth();
+  const int srcH = bitmap.getHeight();
+  if (w <= 0 || srcCW <= 0 || srcCH <= 0) return false;
+  const int outputRowSize = (srcW + 3) / 4;
+  const size_t rowBytesSize = static_cast<size_t>(bitmap.getRowBytes());
+  std::unique_ptr<uint8_t[]> rowScratch(new (std::nothrow) uint8_t[outputRowSize + rowBytesSize]);
+  std::unique_ptr<int32_t[]> colScratch(new (std::nothrow) int32_t[static_cast<size_t>(w) * 3]);
+  if (!rowScratch || !colScratch) return false;
+  uint8_t* outputRow = rowScratch.get();
+  uint8_t* rowBytes = rowScratch.get() + outputRowSize;
+  int32_t* sum = colScratch.get();
+  int32_t* count = sum + w;
+  int32_t* curY = count + w;
+  for (int c = 0; c < w; ++c) {
+    sum[c] = 0;
+    count[c] = 0;
+    curY[c] = INT32_MIN;
+  }
+
+  // Plot one averaged pixel; mild contrast stretch so covers don't wash out.
+  const auto plot = [&renderer](const int px, const int py, const int32_t darkSum, const int32_t n) {
+    int32_t dark = darkSum * 1000 / (3 * n);  // 0 = white .. 1000 = black
+    dark = std::clamp<int32_t>((dark - 80) * 1000 / 840, 0, 1000);
+    const bool black = dark * 32 > (2 * kBayer[py & 3][px & 3] + 1) * 1000;
+    renderer.drawPixel(px, py, black);
+  };
+  const auto flush = [&](const int c, const int nextY) {
+    if (count[c] == 0) return;
+    const int px = x + c;
+    plot(px, curY[c], sum[c], count[c]);
+    // Upscaling leaves rows between source rows; repeat the value there.
+    if (nextY != INT32_MIN) {
+      const int step = nextY > curY[c] ? 1 : -1;
+      for (int fy = curY[c] + step; fy != nextY; fy += step) plot(px, fy, sum[c], count[c]);
+    }
+    sum[c] = 0;
+    count[c] = 0;
+  };
+
+  for (int row = 0; row < srcH; ++row) {
+    if (bitmap.readNextRow(outputRow, rowBytes) != BmpReaderError::Ok) return false;
+    const int srcY = (bitmap.isTopDown() ? row : srcH - 1 - row) - srcY0;
+    if (srcY < 0 || srcY >= srcCH) continue;
+    for (int c = 0; c < w; ++c) {
+      const int outY = colTop[c] + srcY * colH[c] / srcCH;
+      if (outY != curY[c]) {
+        flush(c, outY);
+        curY[c] = outY;
+      }
+      const int sx0 = srcX0 + c * srcCW / w;
+      const int sx1 = std::max(sx0 + 1, srcX0 + (c + 1) * srcCW / w);
+      for (int sx = sx0; sx < sx1 && sx < srcW; ++sx) {
+        const uint8_t val = (outputRow[sx / 4] >> (6 - ((sx * 2) % 8))) & 0x3;
+        sum[c] += 3 - val;
+        ++count[c];
+      }
+    }
+  }
+  for (int c = 0; c < w; ++c) flush(c, INT32_MIN);
+  return true;
+}
+
+// Crop of the source that fills a w x h tile (centred, aspect kept).
+void cropToFill(const Bitmap& bitmap, const int w, const int h, int& x0, int& cw, int& y0, int& ch) {
+  const int srcW = bitmap.getWidth();
+  const int srcH = bitmap.getHeight();
+  x0 = 0;
+  y0 = 0;
+  cw = srcW;
+  ch = srcH;
+  if (static_cast<int64_t>(srcW) * h > static_cast<int64_t>(srcH) * w) {
+    cw = std::max(1, static_cast<int>(static_cast<int64_t>(srcH) * w / h));
+    x0 = (srcW - cw) / 2;
+  } else {
+    ch = std::max(1, static_cast<int>(static_cast<int64_t>(srcW) * h / w));
+    y0 = (srcH - ch) / 2;
+  }
+}
+
+// Flat cover (centre and favourites). A thumbnail of exactly the tile size is
+// drawn as is; any other size is resampled (see drawResampledBitmap).
 bool drawFlatCover(GfxRenderer& renderer, const std::string& coverBmpPath, const int x, const int y, const int w,
                    const int h) {
   const std::string thumbPath = findCarouselThumb(coverBmpPath);
@@ -270,20 +360,32 @@ bool drawFlatCover(GfxRenderer& renderer, const std::string& coverBmpPath, const
   if (!Storage.openFileForRead("HOME", thumbPath, file)) return false;
   bool drawn = false;
   const uint32_t sourceBytes = static_cast<uint32_t>(file.size());
-  const std::string tilePath = coverTilePath(renderer, coverBmpPath, x, y, w, h);
+  const std::string tilePath = coverTilePath(renderer, coverBmpPath, x, y, w, h, "_v2");
   if (sourceBytes > 0 && loadCoverTile(renderer, tilePath, sourceBytes, x, y, w, h)) {
     drawn = true;
   } else {
     Bitmap bitmap(file);
-    if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-      const float bmpRatio = static_cast<float>(bitmap.getWidth()) / static_cast<float>(bitmap.getHeight());
-      const float tileRatio = static_cast<float>(w) / static_cast<float>(h);
-      const float cropX = (bmpRatio > tileRatio) ? (1.0f - tileRatio / bmpRatio) : 0.0f;
-      const float cropY = (bmpRatio < tileRatio) ? (1.0f - bmpRatio / tileRatio) : 0.0f;
-      if (renderer.drawBitmap(bitmap, x, y, w, h, cropX, cropY)) {
+    if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getWidth() > 0 && bitmap.getHeight() > 0) {
+      renderer.fillRect(x, y, w, h, false);
+      if (bitmap.getWidth() == w && bitmap.getHeight() == h) {
+        drawn = renderer.drawBitmap(bitmap, x, y, w, h, 0.0f, 0.0f);
+      } else {
+        std::unique_ptr<int[]> cols(new (std::nothrow) int[static_cast<size_t>(w) * 2]);
+        if (cols) {
+          for (int c = 0; c < w; ++c) {
+            cols[c] = y;
+            cols[w + c] = h;
+          }
+          int x0, cw, y0, ch;
+          cropToFill(bitmap, w, h, x0, cw, y0, ch);
+          drawn = drawResampledBitmap(renderer, bitmap, x, w, cols.get(), cols.get() + w, x0, cw, y0, ch);
+        }
+      }
+      if (drawn) {
         renderer.maskRoundedRectOutsideCorners(x, y, w, h, kCornerRadius, Color::White);
-        drawn = true;
         if (sourceBytes > 0) saveCoverTile(renderer, tilePath, sourceBytes, x, y, w, h);
+      } else {
+        renderer.fillRect(x, y, w, h, false);
       }
     }
   }
@@ -291,10 +393,18 @@ bool drawFlatCover(GfxRenderer& renderer, const std::string& coverBmpPath, const
   return drawn;
 }
 
+void drawAngledOutline(GfxRenderer& renderer, const int x, const int w, const int* colTop, const int* colH) {
+  for (int c = 0; c < w; ++c) {
+    renderer.drawPixel(x + c, colTop[c], true);
+    renderer.drawPixel(x + c, colTop[c] + colH[c] - 1, true);
+  }
+  renderer.drawLine(x, colTop[0], x, colTop[0] + colH[0] - 1, true);
+  renderer.drawLine(x + w - 1, colTop[w - 1], x + w - 1, colTop[w - 1] + colH[w - 1] - 1, true);
+}
+
 // Side cover seen at an angle: the whole cover squeezed into a narrow strip,
 // full height on one edge and shorter on the other. The Vitrine passes the
-// outer edge as the tall one, so side covers turn towards the centre. Streams the BMP row by row (no frame-sized
-// buffer).
+// outer edge as the tall one, so side covers turn towards the centre.
 void drawAngledCover(GfxRenderer& renderer, const std::string& coverBmpPath, const int x, const int y, int w,
                      const int h, const bool nearEdgeOnRight) {
   w = std::min(w, kShowcaseMaxAngledW);
@@ -313,43 +423,16 @@ void drawAngledCover(GfxRenderer& renderer, const std::string& coverBmpPath, con
   HalFile file;
   if (!thumbPath.empty() && Storage.openFileForRead("HOME", thumbPath, file)) {
     const uint32_t sourceBytes = static_cast<uint32_t>(file.size());
-    const std::string tilePath = coverTilePath(renderer, coverBmpPath, x, y, w, h, nearEdgeOnRight ? "_ar" : "_al");
+    const std::string tilePath = coverTilePath(renderer, coverBmpPath, x, y, w, h, nearEdgeOnRight ? "_ar2" : "_al2");
     if (sourceBytes > 0 && loadCoverTile(renderer, tilePath, sourceBytes, x, y, w, h)) {
       file.close();
       return;  // the tile already carries the outline
     }
     Bitmap bitmap(file);
     if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getWidth() > 0 && bitmap.getHeight() > 0) {
-      const int srcW = bitmap.getWidth();
-      const int srcH = bitmap.getHeight();
-      const int outputRowSize = (srcW + 3) / 4;
-      const size_t rowBytesSize = static_cast<size_t>(bitmap.getRowBytes());
-      std::unique_ptr<uint8_t[]> scratch(new (std::nothrow) uint8_t[outputRowSize + rowBytesSize]);
-      if (scratch) {
-        uint8_t* outputRow = scratch.get();
-        uint8_t* rowBytes = scratch.get() + outputRowSize;
-        drawn = true;
-        for (int row = 0; row < srcH; ++row) {
-          if (bitmap.readNextRow(outputRow, rowBytes) != BmpReaderError::Ok) {
-            drawn = false;
-            break;
-          }
-          const int srcY = bitmap.isTopDown() ? row : srcH - 1 - row;
-          for (int c = 0; c < w; ++c) {
-            const int srcX = c * srcW / w;
-            const uint8_t val = (outputRow[srcX / 4] >> (6 - ((srcX * 2) % 8))) & 0x3;
-            const int outY = colTop[c] + srcY * colH[c] / srcH;
-            renderer.drawPixel(x + c, outY, val < 3);
-          }
-        }
-      }
+      drawn = drawResampledBitmap(renderer, bitmap, x, w, colTop, colH, 0, bitmap.getWidth(), 0, bitmap.getHeight());
       if (drawn) {
-        for (int c = 0; c < w; ++c) {
-          renderer.drawPixel(x + c, colTop[c], true);
-          renderer.drawPixel(x + c, colTop[c] + colH[c] - 1, true);
-        }
-        renderer.drawLine(x, colTop[0], x, colTop[0] + colH[0] - 1, true);
-        renderer.drawLine(x + w - 1, colTop[w - 1], x + w - 1, colTop[w - 1] + colH[w - 1] - 1, true);
+        drawAngledOutline(renderer, x, w, colTop, colH);
         if (sourceBytes > 0) saveCoverTile(renderer, tilePath, sourceBytes, x, y, w, h);
       } else {
         renderer.fillRect(x, y, w, h, false);
@@ -357,15 +440,7 @@ void drawAngledCover(GfxRenderer& renderer, const std::string& coverBmpPath, con
     }
     file.close();
   }
-  if (!drawn) {
-    // Placeholder: the angled outline only.
-    for (int c = 0; c < w; ++c) {
-      renderer.drawPixel(x + c, colTop[c], true);
-      renderer.drawPixel(x + c, colTop[c] + colH[c] - 1, true);
-    }
-    renderer.drawLine(x, colTop[0], x, colTop[0] + colH[0] - 1, true);
-    renderer.drawLine(x + w - 1, colTop[w - 1], x + w - 1, colTop[w - 1] + colH[w - 1] - 1, true);
-  }
+  if (!drawn) drawAngledOutline(renderer, x, w, colTop, colH);  // placeholder
 }
 }  // namespace
 
