@@ -43,7 +43,9 @@ namespace {
 //      upstream 45) so every existing cache rebuilds once.
 // v53: upstream spacing, indentation and paragraph continuity, retaining fork
 //      table fragments, ruby storage and highlight layout flags.
-constexpr uint8_t SECTION_FILE_VERSION = 53;
+// v54: an image whose header probe failed is laid out at its CSS size instead of
+//      being dropped; rebuild chapters cached while images were being dropped.
+constexpr uint8_t SECTION_FILE_VERSION = 54;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects

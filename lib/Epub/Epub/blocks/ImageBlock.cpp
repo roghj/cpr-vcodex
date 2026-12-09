@@ -311,6 +311,14 @@ bool ImageBlock::hasValidCache() const {
   return readValidCacheHeader(cacheFile, width, height, /*expectedVariant=*/nullptr, cachedWidth, cachedHeight);
 }
 
+bool ImageBlock::prepareExtraction() const {
+  if (srcPath.empty() || !extractFn || imageExists() || hasValidCache()) return true;
+  LOG_DBG("IMG", "Pre-extracting %s -> %s", srcPath.c_str(), imagePath.c_str());
+  if (extractFn(extractCtx, srcPath.c_str(), imagePath.c_str())) return true;
+  LOG_ERR("IMG", "Pre-extraction failed: %s", srcPath.c_str());
+  return false;
+}
+
 bool ImageBlock::needsDecode() const { return !imageFailedThisRender(imagePath) && !hasValidCache(); }
 
 void ImageBlock::clearRenderFailures() { failedImageCount = 0; }

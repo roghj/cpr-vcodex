@@ -1,6 +1,7 @@
 #include "HomeActivity.h"
 
 #include <Bitmap.h>
+#include <CoverSentinel.h>
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -328,11 +329,16 @@ bool hasCarouselUsableThumb(const RecentBook& book) {
   if (book.coverBmpPath.empty()) {
     return true;
   }
+  // A failure marker left by an older firmware must not count as a thumbnail,
+  // or the carousel keeps a blank cover for that book forever.
+  const bool epubBook = FsHelpers::hasEpubExtension(book.path);
   const std::string centerCoverPath = getCarouselCenterThumbPath(book);
+  if (epubBook) CoverSentinel::removeIfStale(centerCoverPath);
   if (Storage.exists(centerCoverPath.c_str())) {
     return true;
   }
   const std::string legacyCoverPath = getCarouselLegacyThumbPath(book);
+  if (epubBook) CoverSentinel::removeIfStale(legacyCoverPath);
   return Storage.exists(legacyCoverPath.c_str());
 }
 
@@ -675,6 +681,9 @@ void HomeActivity::resolveGridCoverPaths() {
 }
 
 void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect) {
+  if (!book.coverBmpPath.empty() && FsHelpers::hasEpubExtension(book.path)) {
+    CoverSentinel::removeIfStale(UITheme::getCoverThumbPath(book.coverBmpPath, height));
+  }
   if (!book.coverBmpPath.empty() && Storage.exists(UITheme::getCoverThumbPath(book.coverBmpPath, height).c_str()))
     return;
   // Only one parser lives at a time; EPUB/XTC objects exceed the stack budget.
@@ -685,6 +694,7 @@ void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoad
       return;
     }
     book.coverBmpPath = epub->getThumbBmpPath();
+    CoverSentinel::removeIfStale(epub->getThumbBmpPath(height));
     if (Storage.exists(epub->getThumbBmpPath(height).c_str())) return;
     if (!showingLoading) {
       showingLoading = true;

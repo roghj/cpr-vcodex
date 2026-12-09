@@ -18,6 +18,11 @@ class ImageBlock final : public Block {
   bool imageExists() const;
   bool hasValidCache() const;
   bool needsDecode() const;
+  // Extract the image out of the book now if it is not on SD yet and no pixel
+  // cache exists. Lets the reader do it under a framebuffer loan, where the
+  // inflate window fits, instead of lazily mid-render with the page on screen.
+  // Returns false only when an extraction was needed and failed.
+  bool prepareExtraction() const;
   void renderPlaceholder(GfxRenderer& renderer, int x, int y) const;
   static void clearRenderFailures();
 

@@ -313,7 +313,7 @@ int pngDrawCallback(PNGDRAW* pDraw) {
 }  // namespace
 
 bool PngToFramebufferConverter::getDimensionsStatic(const std::string& imagePath, ImageDimensions& out) {
-  if (!MemoryBudget::hasHeapForImageDecoder("PNG", "PNG", PNG_DECODER_SIZE)) {
+  if (!reserveDecoderHeap("PNG", "PNG", PNG_DECODER_SIZE)) {
     return false;
   }
 
@@ -339,7 +339,7 @@ bool PngToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
                                                     const RenderConfig& config) {
   LOG_DBG("PNG", "Decoding PNG: %s", imagePath.c_str());
 
-  if (!MemoryBudget::hasHeapForImageDecoder("PNG", "PNG", PNG_DECODER_SIZE)) {
+  if (!reserveDecoderHeap("PNG", "PNG", PNG_DECODER_SIZE)) {
     return false;
   }
 
