@@ -21,6 +21,7 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 
 
 # Reviewed upstream and patched bytes. A dependency upgrade requires re-review.
@@ -47,7 +48,26 @@ def is_within(path, root):
         return False
 
 
+def lf_patch(patch, temp_dir):
+    """Patch with LF line endings, like the hashed SdFat sources.
+
+    On Windows, Git's core.autocrlf can check the .patch files out with CRLF,
+    and `git apply` then rejects them against SdFat's LF files.
+    """
+    data = patch.read_bytes()
+    if b"\r\n" not in data:
+        return patch
+    converted = Path(temp_dir) / patch.name
+    converted.write_bytes(data.replace(b"\r\n", b"\n"))
+    return converted
+
+
 def apply_patches(project_dir, dependency_dir):
+    with tempfile.TemporaryDirectory() as temp_dir:
+        _apply_patches(project_dir, dependency_dir, temp_dir)
+
+
+def _apply_patches(project_dir, dependency_dir, temp_dir):
     project = Path(project_dir).resolve()
     dependency = Path(dependency_dir).resolve()
     local_root = project / ".pio" / "libdeps"
@@ -71,7 +91,7 @@ def apply_patches(project_dir, dependency_dir):
         current = digest(target)
         if current not in (upstream, patched):
             raise RuntimeError("Unrecognized SdFat source: " + relative)
-        patch = project / "scripts" / "sdfat_patches" / name
+        patch = lf_patch(project / "scripts" / "sdfat_patches" / name, temp_dir)
         # Validate the entire set before changing any dependency files.
         command = ["git", "apply", "--check"]
         if current == patched:
