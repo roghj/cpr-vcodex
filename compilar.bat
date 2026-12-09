@@ -57,6 +57,17 @@ if exist "%PROJ%\CMakeLists.txt" (
   )
 )
 
+rem Mesma versao do PlatformIO que o CI usa (pioarduino 6.1.19). A 6.2.0
+rem pede outro SCons que o da plataforma ESP32, e os dois se reinstalam um
+rem sobre o outro no meio da compilacao ("No module named
+rem 'SCons.Tool.FortranCommon'"). Ver pioarduino/platform-espressif32#529.
+echo === Conferindo versao do PlatformIO ===
+py -3.13 -m pip install -q --disable-pip-version-check -U "https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip"
+set "PENV_PY=%USERPROFILE%\.platformio\penv\Scripts\python.exe"
+if exist "%PENV_PY%" (
+  py -3.13 -m pip --python "%PENV_PY%" install -q --disable-pip-version-check "pioarduino==6.1.19"
+)
+
 echo === Compilando firmware ===
 cd /d "%BUILD_DIR%"
 py -3.13 -X utf8 -m platformio run -e default
