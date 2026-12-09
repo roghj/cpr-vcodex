@@ -15,6 +15,7 @@
 #include <cstring>
 #include <vector>
 
+#include "CoverSentinel.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/TocNavParser.h"
@@ -909,6 +910,7 @@ bool Epub::generateThumbBmp(int width, int height) const {
 }
 
 bool Epub::generateThumbBmpToPath(int width, int height, const std::string& thumbPath) const {
+  CoverSentinel::removeIfStale(thumbPath);
   // Already generated, return true
   if (Storage.exists(thumbPath.c_str())) {
     return true;
@@ -923,6 +925,7 @@ bool Epub::generateThumbBmpToPath(int width, int height, const std::string& thum
 }
 
 bool Epub::generateThumbBmpFromSource(int height) {
+  CoverSentinel::removeIfStale(getThumbBmpPath(height));
   if (Storage.exists(getThumbBmpPath(height).c_str())) return true;
   if (Txt::isTxtOrMd(filepath)) {
     std::string companionCover = Txt::findCompanionCoverImage(filepath);
@@ -1024,8 +1027,7 @@ bool Epub::generateThumbBmpForCover(int width, int height, const std::string& th
 
       // All attempts failed — write sentinel to prevent endless retries.
       LOG_DBG("EBP", "All JPEG decode attempts failed, writing sentinel");
-      HalFile sentinel;
-      Storage.openFileForWrite("EBP", thumbPath, sentinel);
+      CoverSentinel::write(thumbPath);
       return false;
     }
 
@@ -1061,8 +1063,7 @@ bool Epub::generateThumbBmpForCover(int width, int height, const std::string& th
       // PNG decode failures are always permanent (corrupt data or unsupported format) —
       // write a sentinel so the device never retries this cover.
       LOG_DBG("EBP", "PNG failure, writing sentinel to suppress future attempts");
-      HalFile sentinel;
-      Storage.openFileForWrite("EBP", thumbPath, sentinel);
+      CoverSentinel::write(thumbPath);
       return false;
     }
     LOG_DBG("EBP", "Generated thumb BMP from PNG cover image");
@@ -1071,9 +1072,8 @@ bool Epub::generateThumbBmpForCover(int width, int height, const std::string& th
     LOG_ERR("EBP", "Cover image is not a supported format, skipping thumbnail");
   }
 
-  // Write an empty bmp file to avoid generation attempts in the future
-  HalFile thumbBmp;
-  Storage.openFileForWrite("EBP", thumbPath, thumbBmp);
+  // Record the failure to avoid generation attempts in the future
+  CoverSentinel::write(thumbPath);
   return false;
 }
 

@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 #include <Logging.h>
+#include <MemoryBudget.h>
+#include <MemoryManager.h>
 
 bool ImageToFramebufferDecoder::validateAndStoreDimensions(const int64_t width, const int64_t height,
                                                            ImageDimensions& out, const char* format) {
@@ -41,4 +43,15 @@ void ImageToFramebufferDecoder::yieldDuringDecode(uint32_t& lastYieldMs) {
 void ImageToFramebufferDecoder::warnUnsupportedFeature(const std::string& feature, const std::string& imagePath) {
   LOG_ERR("IMG", "Warning: Unsupported feature '%s' in image '%s'. Image may not display correctly.", feature.c_str(),
           imagePath.c_str());
+}
+
+bool ImageToFramebufferDecoder::reserveDecoderHeap(const char* tag, const char* decoderName,
+                                                   const uint32_t decoderApproxBytes) {
+  if (MemoryBudget::hasHeapForImageDecoder(tag, decoderName, decoderApproxBytes)) return true;
+  const auto before = MemoryBudget::snapshot();
+  freeink::MemoryManager::instance().clearCaches();
+  const auto after = MemoryBudget::snapshot();
+  LOG_INF(tag, "Cleared caches for %s decoder: free=%u->%u maxAlloc=%u->%u", decoderName, before.freeHeap,
+          after.freeHeap, before.maxAllocHeap, after.maxAllocHeap);
+  return MemoryBudget::hasHeapForImageDecoder(tag, decoderName, decoderApproxBytes);
 }

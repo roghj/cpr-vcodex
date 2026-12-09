@@ -57,7 +57,7 @@ def make_epub(path):
 def read_pages(path, with_rows=False):
     data = path.read_bytes()
     header = struct.unpack_from(SECTION_HEADER, data)
-    assert header[0] == 53, f'Fixture parser expects finalized section cache v53, got {header[0]}'
+    assert header[0] == 54, f'Fixture parser expects finalized section cache v54, got {header[0]}'
     count, lut = header[-6:-4]
     assert 5 <= count <= 30, f'Unexpected fixture page count {count}'
     offsets = struct.unpack_from('<' + 'I' * count, data, lut)

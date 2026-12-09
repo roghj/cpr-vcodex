@@ -48,6 +48,11 @@ class ImageToFramebufferDecoder {
   // representation. Shared by header probing and decoder fallbacks.
   static bool validateAndStoreDimensions(int64_t width, int64_t height, ImageDimensions& out, const char* format);
 
+  // Heap gate for a decoder allocation. When the heap is short (typically on a
+  // reader page whose glyph/font caches filled it), evict the MemoryManager's
+  // caches once and check again instead of failing the image outright.
+  static bool reserveDecoderHeap(const char* tag, const char* decoderName, uint32_t decoderApproxBytes);
+
  protected:
   // Size validation helpers. The cap bounds decode TIME, not memory: both decoders
   // stream (JPEG in MCU bands at 1/2..1/8 coarse scale, PNG scanline-by-scanline

@@ -1450,7 +1450,26 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
 
               const std::string cachedImagePath = self->imageBasePath + std::to_string(self->imageCounter++) + ext;
               ImageDimensions dims = {0, 0};
-              const bool dimensionsRead = self->readImageDimensions(resolvedPath, cachedImagePath, dims);
+              bool dimensionsRead = self->readImageDimensions(resolvedPath, cachedImagePath, dims);
+              if (!dimensionsRead && cssStyle.hasImageWidth() && cssStyle.hasImageHeight()) {
+                // The header probe can fail for a transient reason (no memory for the
+                // inflate window at that moment). Dropping the image would bake its
+                // absence into the cached chapter for good, so when the book's CSS
+                // states both sides, lay the image out at that size and let the
+                // renderer extract and decode it lazily as for any other image.
+                const float em = static_cast<float>(self->renderer.getFontAscenderSize(self->fontId));
+                const int cssW =
+                    static_cast<int>(cssStyle.imageWidth.toPixels(em, static_cast<float>(self->viewportWidth)) + 0.5f);
+                const int cssH = static_cast<int>(
+                    cssStyle.imageHeight.toPixels(em, static_cast<float>(self->viewportHeight)) + 0.5f);
+                if (cssW > 0 && cssH > 0) {
+                  dims.width = static_cast<int16_t>(std::min(cssW, static_cast<int>(INT16_MAX)));
+                  dims.height = static_cast<int16_t>(std::min(cssH, static_cast<int>(INT16_MAX)));
+                  dimensionsRead = true;
+                  LOG_ERR("EHP", "Image header probe failed, using CSS size %dx%d: %s", cssW, cssH,
+                          resolvedPath.c_str());
+                }
+              }
 
               if (dimensionsRead) {
                 LOG_DBG("EHP", "Image dimensions: %dx%d", dims.width, dims.height);
