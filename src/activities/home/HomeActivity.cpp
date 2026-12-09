@@ -283,8 +283,10 @@ bool showHomeShortcutAccessory(const HomeShortcutEntry& entry) {
   return entry.definition && ShortcutUiMetadata::showAccessory(*entry.definition);
 }
 
+// Lyra Vitrine shares the carousel layout, navigation and caches.
 bool isLyraCarouselTheme() {
-  return static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
+  const auto theme = static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme);
+  return theme == CrossPointSettings::UI_THEME::LYRA_CAROUSEL || theme == CrossPointSettings::UI_THEME::LYRA_VITRINE;
 }
 
 int wrapBookIndex(int index, int bookCount) {
@@ -362,6 +364,8 @@ uint32_t getCarouselFrameHash(const std::vector<RecentBook>& books, const int ce
                               const int screenHeight, const size_t bufferSize, const bool darkMode) {
   uint32_t hash = FNV1A_OFFSET;
   hash = fnv1aString(hash, "lyra-carousel-frame-v8-visible-books");
+  // Carousel styles draw different frames from the same books.
+  hash = fnv1aU32(hash, static_cast<uint32_t>(SETTINGS.uiTheme));
   hash = fnv1aU32(hash, static_cast<uint32_t>(screenWidth));
   hash = fnv1aU32(hash, static_cast<uint32_t>(screenHeight));
   hash = fnv1aU32(hash, static_cast<uint32_t>(bufferSize));

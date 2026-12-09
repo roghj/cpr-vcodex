@@ -84,6 +84,15 @@ constexpr ThemeMetrics values = {.batteryWidth = 16,
 
 class LyraCarouselTheme : public LyraTheme {
  public:
+  // Classic: the original carousel (author/title and page dots under the cover,
+  // progress badge on the cover, filled icon highlight).
+  // Showcase ("Lyra Vitrine"): same cover sizes and caches, but title/author
+  // above the cover, a drop shadow behind it, a progress bar with "n/N" under
+  // it and an outlined icon highlight.
+  enum class Style : uint8_t { Classic, Showcase };
+
+  explicit LyraCarouselTheme(Style style = Style::Classic) : style(style) {}
+
   static constexpr int kCenterCoverW = 340;
   static constexpr int kCenterCoverH = LyraCarouselMetrics::values.homeCoverHeight - 60;
   static constexpr int kSideCoverW = 200;
@@ -127,4 +136,9 @@ class LyraCarouselTheme : public LyraTheme {
                 bool highlightValue, const std::function<bool(int index)>& rowCompleted = nullptr) const override;
   void drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
                   bool selected) const override;
+
+ private:
+  Style style;
+  // Top of the centre cover inside the carousel tile rect for this style.
+  int centerCoverTop(const GfxRenderer& renderer, int rectY) const;
 };

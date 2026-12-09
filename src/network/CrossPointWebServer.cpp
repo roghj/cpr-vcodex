@@ -313,7 +313,7 @@ constexpr StrId OPT_REFRESH_FREQ[] = {StrId::STR_PAGES_1, StrId::STR_PAGES_5, St
 constexpr StrId OPT_UI_THEME[] = {StrId::STR_THEME_LYRA,          StrId::STR_THEME_LYRA_CUSTOM,
                                   StrId::STR_THEME_LYRA_CAROUSEL, StrId::STR_THEME_CLASSIC,
                                   StrId::STR_THEME_ROUNDEDRAFF,   StrId::STR_THEME_LYRA_EXTENDED,
-                                  StrId::STR_THEME_COVER_GRID};
+                                  StrId::STR_THEME_COVER_GRID,    StrId::STR_THEME_LYRA_VITRINE};
 constexpr StrId OPT_FONT_FAMILY[] = {StrId::STR_BOOKERLY, StrId::STR_NOTO_SANS};
 constexpr StrId OPT_LINE_SPACING[] = {StrId::STR_TIGHT, StrId::STR_NORMAL, StrId::STR_WIDE, StrId::STR_EXTRA_WIDE};
 constexpr StrId OPT_ALIGNMENT[] = {StrId::STR_JUSTIFY, StrId::STR_ALIGN_LEFT, StrId::STR_CENTER, StrId::STR_ALIGN_RIGHT,

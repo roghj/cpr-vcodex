@@ -50,6 +50,14 @@ constexpr int kProgressBadgeInset = 8;
 constexpr int kProgressBadgeRadius = 4;
 constexpr int kHighlightPad = 12;
 
+// Showcase ("Lyra Vitrine") style.
+constexpr int kShowcaseHeaderPad = 4;
+constexpr int kShowcaseHeaderGap = 10;
+constexpr int kShowcaseShadow = 6;
+constexpr int kShowcaseProgressGap = 10;
+constexpr int kShowcaseProgressBarH = 6;
+constexpr int kShowcaseHighlightLineW = 2;
+
 int lastCarouselSelectorIndex = -1;
 
 const uint8_t* iconForName(UIIcon icon, int size) {
@@ -203,6 +211,49 @@ void saveCoverTile(const GfxRenderer& renderer, const std::string& tilePath, con
   file.close();
   if (!ok) Storage.remove(tilePath.c_str());
 }
+
+// Showcase style: title/author above the centre cover, a drop shadow on its
+// right/bottom edges and a progress bar with the position ("3/7") under it.
+void drawShowcaseDetails(GfxRenderer& renderer, const std::vector<RecentBook>& recentBooks, const int centerIdx,
+                         const int rectY, const int centerX, const int centerTileY) {
+  const RecentBook& book = recentBooks[centerIdx];
+  const int bookCount = static_cast<int>(recentBooks.size());
+  const int screenW = renderer.getScreenWidth();
+  const int textMaxW = screenW - 40;
+
+  const int titleY = rectY + kShowcaseHeaderPad;
+  const std::string titleTrunc =
+      renderer.truncatedText(kTitleFontId, book.title.c_str(), textMaxW, EpdFontFamily::BOLD);
+  const int titleW = renderer.getTextWidth(kTitleFontId, titleTrunc.c_str(), EpdFontFamily::BOLD);
+  renderer.drawText(kTitleFontId, (screenW - titleW) / 2, titleY, titleTrunc.c_str(), true, EpdFontFamily::BOLD);
+
+  const int authorY = titleY + renderer.getLineHeight(kTitleFontId) + 2;
+  const std::string authorTrunc = renderer.truncatedText(SMALL_FONT_ID, book.author.c_str(), textMaxW);
+  const int authorW = renderer.getTextWidth(SMALL_FONT_ID, authorTrunc.c_str());
+  renderer.drawText(SMALL_FONT_ID, (screenW - authorW) / 2, authorY, authorTrunc.c_str(), true);
+
+  renderer.fillRect(centerX + LyraCarouselTheme::kCenterCoverW, centerTileY + kShowcaseShadow, kShowcaseShadow,
+                    LyraCarouselTheme::kCenterCoverH, true);
+  renderer.fillRect(centerX + kShowcaseShadow, centerTileY + LyraCarouselTheme::kCenterCoverH,
+                    LyraCarouselTheme::kCenterCoverW, kShowcaseShadow, true);
+
+  const int percent = getBookProgressPercent(book);
+  char info[24];
+  std::snprintf(info, sizeof(info), "%d%%  %d/%d", percent, centerIdx + 1, bookCount);
+  const int rowY = centerTileY + LyraCarouselTheme::kCenterCoverH + kShowcaseShadow + kShowcaseProgressGap;
+  const int lineH = renderer.getLineHeight(SMALL_FONT_ID);
+  const int infoW = renderer.getTextWidth(SMALL_FONT_ID, info, EpdFontFamily::BOLD);
+  renderer.drawText(SMALL_FONT_ID, centerX + LyraCarouselTheme::kCenterCoverW - infoW, rowY, info, true,
+                    EpdFontFamily::BOLD);
+
+  const int barW = LyraCarouselTheme::kCenterCoverW - infoW - 12;
+  if (barW > 20) {
+    const int barY = rowY + (lineH - kShowcaseProgressBarH) / 2;
+    renderer.drawRect(centerX, barY, barW, kShowcaseProgressBarH, true);
+    const int fillW = (barW - 2) * percent / 100;
+    if (fillW > 0) renderer.fillRect(centerX + 1, barY + 1, fillW, kShowcaseProgressBarH - 2, true);
+  }
+}
 }  // namespace
 
 void LyraCarouselTheme::setPreRenderIndex(int index) { lastCarouselSelectorIndex = index; }
@@ -230,6 +281,12 @@ int LyraCarouselTheme::coverColumnAt(const GfxRenderer& renderer, const int x) {
 
 int LyraCarouselTheme::getMenuRowHeight(const GfxRenderer&) const { return kMenuTileHeight; }
 
+int LyraCarouselTheme::centerCoverTop(const GfxRenderer& renderer, const int rectY) const {
+  if (style != Style::Showcase) return rectY + kCoverTopPad;
+  return rectY + kShowcaseHeaderPad + renderer.getLineHeight(kTitleFontId) + 2 + renderer.getLineHeight(SMALL_FONT_ID) +
+         kShowcaseHeaderGap;
+}
+
 void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
                                             const std::vector<RecentBook>& recentBooks, const int selectorIndex,
                                             bool& coverRendered, bool& coverBufferStored, bool& bufferRestored,
@@ -250,7 +307,8 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
   }
 
   const int screenW = renderer.getScreenWidth();
-  const int centerTileY = rect.y + kCoverTopPad;
+  const bool showcase = style == Style::Showcase;
+  const int centerTileY = centerCoverTop(renderer, rect.y);
   const int sideTileY = centerTileY + (kCenterCoverH - kSideCoverH) / 2;
   const int centerX = (screenW - kCenterCoverW) / 2;
   const int leftX = centerX - kSideCoverW + kOverlap;
@@ -313,34 +371,40 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
       renderer.drawRoundedRect(rightX, sideTileY, kSideCoverW, kSideCoverH, 1, kCornerRadius, true);
     }
 
-    renderer.fillRect(centerX - kCenterOutlineW, centerTileY - kCenterOutlineW, kCenterCoverW + 2 * kCenterOutlineW,
-                      kCenterCoverH + 2 * kCenterOutlineW, false);
+    const int clearPad = showcase ? kCenterOutlineW + kShowcaseShadow : kCenterOutlineW;
+    renderer.fillRect(centerX - kCenterOutlineW, centerTileY - kCenterOutlineW,
+                      kCenterCoverW + kCenterOutlineW + clearPad, kCenterCoverH + kCenterOutlineW + clearPad, false);
     drawCover(centerIdx, centerX, centerTileY, kCenterCoverW, kCenterCoverH);
-    drawProgressBadge(renderer, recentBooks[centerIdx], centerX, centerTileY, kCenterCoverW, kCenterCoverH);
 
-    const int dotsY = centerTileY + kCenterCoverH + 8;
-    const int totalDotsW = bookCount * kDotSize + (bookCount - 1) * kDotGap;
-    int dotX = centerX + (kCenterCoverW - totalDotsW) / 2;
-    for (int i = 0; i < bookCount; ++i) {
-      if (i == centerIdx) {
-        renderer.fillRect(dotX, dotsY, kDotSize, kDotSize, true);
-      } else {
-        renderer.drawRect(dotX, dotsY, kDotSize, kDotSize, true);
+    if (showcase) {
+      drawShowcaseDetails(renderer, recentBooks, centerIdx, rect.y, centerX, centerTileY);
+    } else {
+      drawProgressBadge(renderer, recentBooks[centerIdx], centerX, centerTileY, kCenterCoverW, kCenterCoverH);
+
+      const int dotsY = centerTileY + kCenterCoverH + 8;
+      const int totalDotsW = bookCount * kDotSize + (bookCount - 1) * kDotGap;
+      int dotX = centerX + (kCenterCoverW - totalDotsW) / 2;
+      for (int i = 0; i < bookCount; ++i) {
+        if (i == centerIdx) {
+          renderer.fillRect(dotX, dotsY, kDotSize, kDotSize, true);
+        } else {
+          renderer.drawRect(dotX, dotsY, kDotSize, kDotSize, true);
+        }
+        dotX += kDotSize + kDotGap;
       }
-      dotX += kDotSize + kDotGap;
+
+      const int authorY = dotsY + kDotSize + 6;
+      const std::string authorTrunc =
+          renderer.truncatedText(kTitleFontId, recentBooks[centerIdx].author.c_str(), kCenterCoverW);
+      const int authorW = renderer.getTextWidth(kTitleFontId, authorTrunc.c_str());
+      renderer.drawText(kTitleFontId, centerX + (kCenterCoverW - authorW) / 2, authorY, authorTrunc.c_str(), true);
+
+      const int titleY = authorY + renderer.getLineHeight(kTitleFontId) + 2;
+      const std::string titleTrunc =
+          renderer.truncatedText(kTitleFontId, recentBooks[centerIdx].title.c_str(), kCenterCoverW);
+      const int titleW = renderer.getTextWidth(kTitleFontId, titleTrunc.c_str());
+      renderer.drawText(kTitleFontId, centerX + (kCenterCoverW - titleW) / 2, titleY, titleTrunc.c_str(), true);
     }
-
-    const int authorY = dotsY + kDotSize + 6;
-    const std::string authorTrunc =
-        renderer.truncatedText(kTitleFontId, recentBooks[centerIdx].author.c_str(), kCenterCoverW);
-    const int authorW = renderer.getTextWidth(kTitleFontId, authorTrunc.c_str());
-    renderer.drawText(kTitleFontId, centerX + (kCenterCoverW - authorW) / 2, authorY, authorTrunc.c_str(), true);
-
-    const int titleY = authorY + renderer.getLineHeight(kTitleFontId) + 2;
-    const std::string titleTrunc =
-        renderer.truncatedText(kTitleFontId, recentBooks[centerIdx].title.c_str(), kCenterCoverW);
-    const int titleW = renderer.getTextWidth(kTitleFontId, titleTrunc.c_str());
-    renderer.drawText(kTitleFontId, centerX + (kCenterCoverW - titleW) / 2, titleY, titleTrunc.c_str(), true);
 
     coverBufferStored = storeCoverBuffer();
     coverRendered = coverBufferStored;
@@ -356,7 +420,7 @@ void LyraCarouselTheme::drawCarouselBorder(GfxRenderer& renderer, Rect rect, boo
   // there is nothing to do (e-ink pixels can only be set black, never cleared,
   // so drawing the same thin line again would be a no-op that wastes time).
   if (!inCarouselRow) return;
-  const int centerTileY = rect.y + kCoverTopPad;
+  const int centerTileY = centerCoverTop(renderer, rect.y);
   const int centerX = (renderer.getScreenWidth() - kCenterCoverW) / 2;
   renderer.drawRoundedRect(centerX, centerTileY, kCenterCoverW, kCenterCoverH, kSelectionLineW, kCornerRadius, true);
 }
@@ -391,17 +455,23 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
     const int iconX = tileX + (tileW - kMenuIconSize) / 2;
     const int iconY = rowY + kMenuIconPad;
 
+    const bool filledHighlight = safeSelectedIndex == i && style != Style::Showcase;
     if (safeSelectedIndex == i) {
       const int highlightSize = kMenuIconSize + 2 * kHighlightPad;
       const int highlightY = rowY + (tileH - highlightSize) / 2;
-      renderer.fillRoundedRect(iconX - kHighlightPad, highlightY, highlightSize, highlightSize, kCornerRadius,
-                               Color::Black);
+      if (filledHighlight) {
+        renderer.fillRoundedRect(iconX - kHighlightPad, highlightY, highlightSize, highlightSize, kCornerRadius,
+                                 Color::Black);
+      } else {
+        renderer.drawRoundedRect(iconX - kHighlightPad, highlightY, highlightSize, highlightSize,
+                                 kShowcaseHighlightLineW, kCornerRadius, true);
+      }
     }
 
     if (rowIcon != nullptr) {
       const uint8_t* bmp = iconForName(rowIcon(i), kMenuIconSize);
       if (bmp != nullptr) {
-        if (safeSelectedIndex == i) {
+        if (filledHighlight) {
           if (renderer.isDarkMode()) {
             renderer.drawIconBlack(bmp, iconX, iconY, kMenuIconSize, kMenuIconSize);
           } else {
