@@ -17,7 +17,11 @@ if errorlevel 1 (
 for /f %%h in ('git rev-parse --short HEAD 2^>nul') do echo Versao do codigo: %%h
 
 rem O compilador do ESP32 nao aceita espacos no caminho da pasta. Se houver,
-rem a pasta e mapeada numa letra de unidade livre (subst) so durante a compilacao.
+rem a pasta-mae e mapeada numa letra de unidade livre (subst) so durante a
+rem compilacao, e o projeto e compilado em X:\<nome da pasta>. Nao pode ser a
+rem raiz da unidade: o CMake usa o nome da pasta como nome do projeto.
+for %%p in ("%PROJ%\..") do set "PARENT=%%~fp"
+for %%n in ("%PROJ%") do set "PROJ_NAME=%%~nxn"
 set "BUILD_DIR=%PROJ%"
 set "SUBST_DRIVE="
 if not "%PROJ%"=="%PROJ: =%" (
@@ -26,15 +30,15 @@ if not "%PROJ%"=="%PROJ: =%" (
   )
 )
 if defined SUBST_DRIVE (
-  subst %SUBST_DRIVE% "%PROJ%"
+  subst %SUBST_DRIVE% "%PARENT%"
   if errorlevel 1 (
     echo ERRO: nao consegui mapear a pasta numa letra de unidade.
-    echo Mova o projeto para uma pasta sem espacos, por exemplo C:\xteink\cpr-vcodex
+    echo Renomeie a pasta do projeto para um caminho sem espacos.
     pause
     exit /b 1
   )
-  set "BUILD_DIR=%SUBST_DRIVE%\"
-  echo Pasta com espacos: compilando a partir de %SUBST_DRIVE%
+  set "BUILD_DIR=%SUBST_DRIVE%\%PROJ_NAME%"
+  echo Pasta com espacos: compilando a partir de %SUBST_DRIVE%\%PROJ_NAME%
 )
 
 echo === Compilando firmware ===
