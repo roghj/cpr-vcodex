@@ -35,6 +35,7 @@
 #include "EpubReaderFootnoteSelectActivity.h"
 #include "EpubReaderPercentSelectionActivity.h"
 #include "EpubReaderUtils.h"
+#include "FavoritesStore.h"
 #include "HighlightTextMatcher.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
@@ -833,7 +834,7 @@ void EpubReaderActivity::openReaderMenu() {
   ReaderUtils::requestReaderUiTransitionRefresh(renderer);
   startActivityForResult(std::make_unique<EpubReaderMenuActivity>(renderer, mappedInput, epub->getTitle(), currentPage,
                                                                   totalPages, bookProgressPercent, SETTINGS.orientation,
-                                                                  !currentPageFootnotes.empty()),
+                                                                  !currentPageFootnotes.empty(), epub->getPath()),
                          [this, before](const ActivityResult& result) {
                            READING_STATS.resumeSession();
                            // Always apply orientation change even if the menu was cancelled
@@ -1780,6 +1781,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
     }
     case EpubReaderMenuActivity::MenuAction::NIGHT_MODE:
     case EpubReaderMenuActivity::MenuAction::FRONTLIGHT:
+    case EpubReaderMenuActivity::MenuAction::TOGGLE_FAVORITE:
       // Handled in place by EpubReaderMenuActivity / the toolbar's More panel;
       // the dark-mode flip reaches the page through the settings snapshot.
       requestUpdate();
@@ -3536,6 +3538,9 @@ void EpubReaderActivity::renderOverlay() {
       const auto action = self->moreItems[i].action;
       if (action == MA::NIGHT_MODE) GUI.setCheckboxRow(item, SETTINGS.screenInverted);
       if (action == MA::FRONTLIGHT) GUI.setCheckboxRow(item, Frontlight.isOn());
+      if (action == MA::TOGGLE_FAVORITE) {
+        GUI.setCheckboxRow(item, self->epub && FAVORITES.isFavorite(self->epub->getPath()));
+      }
     };
   }
   toolbarUi->setModel(model);
@@ -3938,6 +3943,15 @@ void EpubReaderActivity::activateMoreRow(int row) {
       discardOverlayPage();
       pendingForceFullRefresh = true;
       requestUpdate();
+      return;
+    }
+    case MA::TOGGLE_FAVORITE: {
+      if (epub) FAVORITES.toggleBook(epub->getPath());
+      {
+        RenderLock lock(*this);  // the render task shares the framebuffer
+        renderOverlay();
+        renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+      }
       return;
     }
     case MA::FRONTLIGHT: {

@@ -31,6 +31,7 @@ class EpubReaderMenuActivity final : public UiListActivity {
     SCREENSHOT,
     DISPLAY_QR,
     MARK_AS_FINISHED,
+    TOGGLE_FAVORITE,
     GO_HOME,
     SYNC,
     DELETE_CACHE,
@@ -47,7 +48,8 @@ class EpubReaderMenuActivity final : public UiListActivity {
 
   explicit EpubReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title,
                                   const int currentPage, const int totalPages, const int bookProgressPercent,
-                                  const uint8_t currentOrientation, const bool hasFootnotes);
+                                  const uint8_t currentOrientation, const bool hasFootnotes,
+                                  const std::string& bookPath = "");
 
   void render(RenderLock&&) override;
   bool handleHomeGesture() override;
@@ -89,4 +91,6 @@ class EpubReaderMenuActivity final : public UiListActivity {
   int currentPage = 0;
   int totalPages = 0;
   int bookProgressPercent = 0;
+  std::string bookPath;
+  bool bookIsFavorite = false;
 };

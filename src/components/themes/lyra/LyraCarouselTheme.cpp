@@ -292,8 +292,9 @@ bool drawFlatCover(GfxRenderer& renderer, const std::string& coverBmpPath, const
 }
 
 // Side cover seen at an angle: the whole cover squeezed into a narrow strip,
-// full height at the edge next to the centre cover and shorter at the far
-// edge. Streams the BMP row by row (no frame-sized buffer).
+// full height on one edge and shorter on the other. The Vitrine passes the
+// outer edge as the tall one, so side covers turn towards the centre. Streams the BMP row by row (no frame-sized
+// buffer).
 void drawAngledCover(GfxRenderer& renderer, const std::string& coverBmpPath, const int x, const int y, int w,
                      const int h, const bool nearEdgeOnRight) {
   w = std::min(w, kShowcaseMaxAngledW);
@@ -393,7 +394,8 @@ void LyraCarouselTheme::drawShowcase(GfxRenderer& renderer, const Rect rect, con
   renderer.drawText(kTitleFontId, (screenW - renderer.getTextWidth(kTitleFontId, author.c_str())) / 2, l.authorY,
                     author.c_str(), true);
 
-  // Two angled covers on each side: previous books on the left, next on the right.
+  // Two angled covers on each side (previous books on the left, next on the right),
+  // taller at the screen edge and shorter next to the centre cover.
   const int innerH = kShowcaseCoverH - 2 * kShowcaseInnerInsetY;
   const int outerH = kShowcaseCoverH - 2 * kShowcaseOuterInsetY;
   const int innerY = l.coverY + kShowcaseInnerInsetY;
@@ -406,19 +408,19 @@ void LyraCarouselTheme::drawShowcase(GfxRenderer& renderer, const Rect rect, con
   // Each neighbour appears once: with few books, the outer slots stay empty.
   if (bookCount >= 5) {
     drawAngledCover(renderer, recentBooks[wrap(centerIdx - 2)].coverBmpPath, leftOuterX, outerY, kShowcaseOuterW,
-                    outerH, true);
+                    outerH, false);
   }
   if (bookCount >= 4) {
     drawAngledCover(renderer, recentBooks[wrap(centerIdx + 2)].coverBmpPath, rightOuterX, outerY, kShowcaseOuterW,
-                    outerH, false);
+                    outerH, true);
   }
   if (bookCount >= 3) {
     drawAngledCover(renderer, recentBooks[wrap(centerIdx - 1)].coverBmpPath, leftInnerX, innerY, kShowcaseInnerW,
-                    innerH, true);
+                    innerH, false);
   }
   if (bookCount >= 2) {
     drawAngledCover(renderer, recentBooks[wrap(centerIdx + 1)].coverBmpPath, rightInnerX, innerY, kShowcaseInnerW,
-                    innerH, false);
+                    innerH, true);
   }
 
   if (!drawFlatCover(renderer, center.coverBmpPath, l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH)) {
