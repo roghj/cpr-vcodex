@@ -1,2 +1,8 @@
 # Blank context lines in unified patch fixtures contain a required space.
 test/simulator/*.patch whitespace=-blank-at-eol
+
+# Windows batch scripts need CRLF line endings.
+*.bat text eol=crlf
+
+# Patches applied with `git apply` must keep LF line endings on Windows.
+scripts/*_patches/*.patch text eol=lf

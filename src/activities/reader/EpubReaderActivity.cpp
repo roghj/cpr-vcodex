@@ -35,6 +35,7 @@
 #include "EpubReaderFootnoteSelectActivity.h"
 #include "EpubReaderPercentSelectionActivity.h"
 #include "EpubReaderUtils.h"
+#include "FavoritesStore.h"
 #include "HighlightTextMatcher.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
@@ -491,6 +492,7 @@ void EpubReaderActivity::onEnter() {
 
 void EpubReaderActivity::onExit() {
   Activity::onExit();
+  flushPendingProgress();
   if (epub) pluginSession.exit(epub->getPath());
 
   ReaderUtils::requestReaderUiTransitionRefresh(renderer);
@@ -522,6 +524,7 @@ void EpubReaderActivity::onExit() {
 }
 
 void EpubReaderActivity::prepareForSleep() {
+  flushPendingProgress();
   if (epub) pluginSession.flush(epub->getPath());
 }
 
@@ -833,7 +836,7 @@ void EpubReaderActivity::openReaderMenu() {
   ReaderUtils::requestReaderUiTransitionRefresh(renderer);
   startActivityForResult(std::make_unique<EpubReaderMenuActivity>(renderer, mappedInput, epub->getTitle(), currentPage,
                                                                   totalPages, bookProgressPercent, SETTINGS.orientation,
-                                                                  !currentPageFootnotes.empty()),
+                                                                  !currentPageFootnotes.empty(), epub->getPath()),
                          [this, before](const ActivityResult& result) {
                            READING_STATS.resumeSession();
                            // Always apply orientation change even if the menu was cancelled
@@ -894,6 +897,12 @@ void EpubReaderActivity::loop() {
 
   READING_STATS.tickActiveSession();
   const unsigned long nowMs = millis();
+
+  // Deferred progress write: after 1.5 s without another page change, or at most
+  // 15 s into continuous flipping. Runs between inputs, never between two turns.
+  if (pendingProgress.active && (nowMs - pendingProgress.lastMs >= 1500 || nowMs - pendingProgress.firstMs >= 15000)) {
+    flushPendingProgress();
+  }
 
   // Someone else turned the screen while this reader was stacked (the control
   // center's orientation tile). Reflow before the next render, or the page
@@ -1780,6 +1789,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
     }
     case EpubReaderMenuActivity::MenuAction::NIGHT_MODE:
     case EpubReaderMenuActivity::MenuAction::FRONTLIGHT:
+    case EpubReaderMenuActivity::MenuAction::TOGGLE_FAVORITE:
       // Handled in place by EpubReaderMenuActivity / the toolbar's More panel;
       // the dark-mode flip reaches the page through the settings snapshot.
       requestUpdate();
@@ -2494,7 +2504,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   // reader. Avoid several FAT operations for the same position file.
   if (currentSpineIndex != lastSavedSpineIndex || section->currentPage != lastSavedPage ||
       section->estimatedTotalPages() != lastSavedPageCount) {
-    saveProgress(currentSpineIndex, section->currentPage, section->estimatedTotalPages());
+    saveProgress(currentSpineIndex, section->currentPage, section->estimatedTotalPages(), /*deferWrite=*/true);
   }
 
   if (pendingScreenshot) {
@@ -2520,7 +2530,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   }
 }
 
-bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount) {
+bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount, const bool deferWrite) {
   if (!epub) return false;
   int progressPercent = 0;
   if (epub->getBookSize() > 0 && pageCount > 0) {
@@ -2549,6 +2559,27 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                  : section->getVisibleTextOffsetForPage(static_cast<uint16_t>(currentPage));
   }
 
+  if (deferWrite) {
+    const unsigned long now = millis();
+    if (!pendingProgress.active) pendingProgress.firstMs = now;
+    pendingProgress.active = true;
+    pendingProgress.spineIndex = spineIndex;
+    pendingProgress.page = currentPage;
+    pendingProgress.pageCount = pageCount;
+    pendingProgress.offset = offset;
+    pendingProgress.lastMs = now;
+    lastSavedSpineIndex = spineIndex;
+    lastSavedPage = currentPage;
+    lastSavedPageCount = pageCount;
+    return true;
+  }
+  return writeProgressNow(spineIndex, currentPage, pageCount, offset);
+}
+
+bool EpubReaderActivity::writeProgressNow(const int spineIndex, const int currentPage, const int pageCount,
+                                          const std::optional<uint32_t> offset) {
+  if (!epub) return false;
+  pendingProgress.active = false;  // this write is at least as new as anything deferred
   std::string progressPath = getStableProgressPath(stableBookId);
   if (!progressPath.empty()) {
     BookIdentity::ensureStableDataDir(stableBookId);
@@ -2562,9 +2593,18 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
     lastSavedPage = currentPage;
     lastSavedPageCount = pageCount;
     return true;
-  } else {
-    LOG_ERR("ERS", "Could not save progress!");
-    return false;
+  }
+  LOG_ERR("ERS", "Could not save progress!");
+  return false;
+}
+
+void EpubReaderActivity::flushPendingProgress() {
+  if (!pendingProgress.active) return;
+  const auto p = pendingProgress;
+  if (!writeProgressNow(p.spineIndex, p.page, p.pageCount, p.offset)) {
+    // Keep it pending so the next idle tick retries instead of losing the position.
+    pendingProgress = p;
+    pendingProgress.firstMs = pendingProgress.lastMs = millis();
   }
 }
 
@@ -2916,6 +2956,13 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
     drawTextHighlights(*page, orientedMarginTop, orientedMarginLeft);
     renderStatusBar();
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    // Inflating an image needs a 32 KB window that the heap rarely has while the
+    // page is on screen, so lazy extraction mid-render left blank image boxes.
+    // The placeholder is displayed already: lend the framebuffer, extract, redraw.
+    {
+      GfxRenderer::FrameBufferLoan loan(renderer);
+      page->prepareImages();
+    }
     renderer.clearScreen();
   }
 
@@ -2975,9 +3022,12 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
     const int gh = renderer.getDisplayHeight();
     const int gwBytes = renderer.getDisplayWidthBytes();
     const size_t planeBytes = static_cast<size_t>(gwBytes) * gh;
-    // A4 also redraws status-bar bitmaps in this pass; raw image writers only
-    // support a single target. Keep those pages on the existing path as well.
-    const bool dualTextPlanes = needsTextGrayscale && !pageHasImages && !BoardConfig::isEegoA4() &&
+    // A4 also redraws status-bar bitmaps in this pass, and absolute-gray image
+    // pages need per-plane polarity: both keep the original two-pass path.
+    // Overlay-mask pages with images now share one pass too: DirectPixelWriter
+    // writes both planes (getWriteTargetMsb), halving the image decode/blit work.
+    const bool dualTextPlanes = (needsTextGrayscale || pageHasImages) && !absoluteImageGrayscale &&
+                                !BoardConfig::isEegoA4() &&
                                 grayscale.encoding == HalDisplay::GrayscaleEncoding::OverlayMasks;
     const auto renderTextStrip = [&](uint8_t* lsb, uint8_t* msb, int y, int rows) {
       renderer.beginTextGrayscaleStripTargets(lsb, msb, y, rows);
@@ -3529,6 +3579,9 @@ void EpubReaderActivity::renderOverlay() {
       const auto action = self->moreItems[i].action;
       if (action == MA::NIGHT_MODE) GUI.setCheckboxRow(item, SETTINGS.screenInverted);
       if (action == MA::FRONTLIGHT) GUI.setCheckboxRow(item, Frontlight.isOn());
+      if (action == MA::TOGGLE_FAVORITE) {
+        GUI.setCheckboxRow(item, self->epub && FAVORITES.isFavorite(self->epub->getPath()));
+      }
     };
   }
   toolbarUi->setModel(model);
@@ -3933,6 +3986,15 @@ void EpubReaderActivity::activateMoreRow(int row) {
       requestUpdate();
       return;
     }
+    case MA::TOGGLE_FAVORITE: {
+      if (epub) FAVORITES.toggleBook(epub->getPath());
+      {
+        RenderLock lock(*this);  // the render task shares the framebuffer
+        renderOverlay();
+        renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+      }
+      return;
+    }
     case MA::FRONTLIGHT: {
       const bool lightOn = !Frontlight.isOn();
       Frontlight.setOn(lightOn);
@@ -4287,6 +4349,7 @@ void EpubReaderActivity::applyPendingSyncSession() {
     restoreProgressPath = getLegacyProgressPath(*epub);
   }
 
+  pendingProgress.active = false;  // the restore below supersedes any deferred position
   if (writeReaderProgressFile(restoreProgressPath, restoreSpineIndex, restorePage, restorePageCount, restoreOffset)) {
     cachedSpineIndex = restoreSpineIndex;
     cachedChapterTotalPageCount = restorePageCount;

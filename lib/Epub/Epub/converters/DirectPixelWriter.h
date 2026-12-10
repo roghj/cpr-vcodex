@@ -17,6 +17,9 @@
 // and the JPEG/PNG callbacks pre-clamp destination ranges to screen bounds.
 struct DirectPixelWriter {
   uint8_t* fb;
+  // Dual-plane strip pass (overlay-mask panels): the MSB plane buffer, written
+  // together with fb (the LSB plane) so one pass emits both gray planes.
+  uint8_t* fbMsb = nullptr;
   GfxRenderer::RenderMode mode;
   bool darkMode;
   bool absolute = false;
@@ -40,6 +43,7 @@ struct DirectPixelWriter {
 
   void init(GfxRenderer& renderer) {
     fb = renderer.getWriteTarget();
+    fbMsb = renderer.getWriteTargetMsb();
     originY = renderer.getWriteOriginY();
     clipRows = renderer.getWriteRows();
     mode = renderer.getRenderMode();
@@ -161,8 +165,26 @@ struct DirectPixelWriter {
         draw = darkMode || writeWhiteInBw || pixelValue < 3;
         state = pixelValue < 3;
         break;
-      case GfxRenderer::GRAYSCALE_MSB:
-      case GfxRenderer::GRAYSCALE_LSB: {
+      case GfxRenderer::GRAYSCALE_LSB:
+        if (fbMsb && !absolute) {
+          // Overlay masks: a plane bit is set where that plane shows gray.
+          // LSB: level 1 (dark gray). MSB: levels 1 and 2. Same as
+          // grayPlanePixel() per plane, written for both planes at once.
+          const bool lsbSet = pixelValue == 1;
+          const bool msbSet = pixelValue == 1 || pixelValue == 2;
+          if (!(lsbSet || msbSet)) return;
+          const int phyX = rowPhyXBase + logicalX * phyXStepX;
+          const int phyY = rowPhyYBase + logicalX * phyYStepX;
+          const int sy = phyY - originY;
+          if (static_cast<unsigned>(sy) >= static_cast<unsigned>(clipRows)) return;
+          const uint16_t byteIndex = static_cast<uint16_t>(sy * displayWidthBytes + (phyX >> 3));
+          const uint8_t bitMask = 1 << (7 - (phyX & 7));
+          if (lsbSet) fb[byteIndex] |= bitMask;
+          if (msbSet) fbMsb[byteIndex] |= bitMask;
+          return;
+        }
+        [[fallthrough]];
+      case GfxRenderer::GRAYSCALE_MSB: {
         const auto pixel = grayPlanePixel(pixelValue, mode == GfxRenderer::GRAYSCALE_MSB, absolute);
         draw = pixel.write;
         state = pixel.black;

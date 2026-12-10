@@ -13,6 +13,8 @@ class GfxRenderer {
   enum class TextMeasureMode { Layout, Rendered };
   bool isFontCacheScanning() const { return false; }
   int getFontAscenderSize(int) const { return 20; }
+  int getLineHeight(int) const { return 30; }
+  bool glyphIntersectsStrip(int, int, int, int) const { return true; }
   int getScreenWidth() const { return 800; }
   int getTextAdvanceX(int, const char* text, EpdFontFamily::Style, int8_t = 0,
                       BidiUtils::BidiBaseDir = BidiUtils::BidiBaseDir::AUTO,

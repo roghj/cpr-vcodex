@@ -1,5 +1,6 @@
 #include "JsonSettingsIO.h"
 
+#include <Arduino.h>
 #include <ArduinoJson.h>
 #include <CredentialIntegrity.h>
 #include <HalStorage.h>
@@ -192,7 +193,16 @@ bool promoteJsonTempFile(const char* moduleName, const char* tempPath, const cha
     return false;
   }
 
-  if (!Storage.rename(tempPath, targetPath)) {
+  // The target was just removed, so a failed rename is not a name clash. Boot logs
+  // showed it failing together with the checked copy right after the card mounted,
+  // which looks like a transient volume/bus hiccup: retry briefly before the heavier
+  // fallback (and before leaving the main file missing).
+  bool renamed = Storage.rename(tempPath, targetPath);
+  for (int retry = 0; !renamed && retry < 3; ++retry) {
+    delay(25);
+    renamed = Storage.rename(tempPath, targetPath);
+  }
+  if (!renamed) {
     LOG_ERR(moduleName, "Could not rename JSON temp file to final path: %s; trying checked copy", targetPath);
     CPR_VCODEX_LOG_EVENT(moduleName, std::string("JSON temp rename failed; trying checked copy for ") + targetPath);
 

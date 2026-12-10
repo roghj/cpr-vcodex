@@ -1523,6 +1523,22 @@ void GfxRenderer::drawIcon(const uint8_t bitmap[], const int x, const int y, con
   }
 }
 
+// The ESP32-C3 has no FPU, so every float multiply/floor in a per-pixel loop is a
+// software-float call. The horizontal scale mapping is identical for every row,
+// so it is computed once per image instead of once per pixel. Same float
+// expression as the old inline code, hence bit-identical output. Returns null
+// (callers fall back to per-pixel math) when the table does not fit or the
+// allocation fails.
+static std::unique_ptr<int16_t[]> buildScaledColumnMap(const int count, const float scale) {
+  if (count <= 0 || count > 32767) return nullptr;
+  auto map = makeUniqueNoThrow<int16_t[]>(static_cast<size_t>(count));
+  if (!map) return nullptr;
+  for (int i = 0; i < count; i++) {
+    map[i] = static_cast<int16_t>(std::floor(i * scale));
+  }
+  return map;
+}
+
 bool GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, const int maxWidth, const int maxHeight,
                              const float cropX, const float cropY, const bool whiteAsTransparent) const {
   if (fontCacheManager_ && fontCacheManager_->isScanning()) return false;
@@ -1574,6 +1590,9 @@ bool GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, con
   auto* outputRow = rowScratch.get();
   auto* rowBytes = rowScratch.get() + outputRowSize;
 
+  // Column mapping for bmpX in [cropPixX, width - cropPixX), indexed by bmpX - cropPixX.
+  const auto columnMap = isScaled ? buildScaledColumnMap(bitmap.getWidth() - 2 * cropPixX, scale) : nullptr;
+
   for (int bmpY = 0; bmpY < (bitmap.getHeight() - cropPixY); bmpY++) {
     // The BMP's (0, 0) is the bottom-left corner (if the height is positive, top-left if negative).
     // Screen's (0, 0) is the top-left corner.
@@ -1604,7 +1623,7 @@ bool GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, con
     for (int bmpX = cropPixX; bmpX < bitmap.getWidth() - cropPixX; bmpX++) {
       int screenX = bmpX - cropPixX;
       if (isScaled) {
-        screenX = std::floor(screenX * scale);
+        screenX = columnMap ? columnMap[screenX] : static_cast<int>(std::floor(screenX * scale));
       }
       screenX += x;  // the offset should not be scaled
       if (screenX >= getScreenWidth()) {
@@ -1660,6 +1679,8 @@ bool GfxRenderer::drawBitmap1Bit(const Bitmap& bitmap, const int x, const int y,
   auto* outputRow = rowScratch.get();
   auto* rowBytes = rowScratch.get() + outputRowSize;
 
+  const auto columnMap = isScaled ? buildScaledColumnMap(bitmap.getWidth(), scale) : nullptr;
+
   for (int bmpY = 0; bmpY < bitmap.getHeight(); bmpY++) {
     // Read rows sequentially using readNextRow
     if (bitmap.readNextRow(outputRow, rowBytes) != BmpReaderError::Ok) {
@@ -1679,7 +1700,7 @@ bool GfxRenderer::drawBitmap1Bit(const Bitmap& bitmap, const int x, const int y,
     }
 
     for (int bmpX = 0; bmpX < bitmap.getWidth(); bmpX++) {
-      int screenX = x + (isScaled ? static_cast<int>(std::floor(bmpX * scale)) : bmpX);
+      int screenX = x + (isScaled ? (columnMap ? columnMap[bmpX] : static_cast<int>(std::floor(bmpX * scale))) : bmpX);
       if (screenX >= getScreenWidth()) {
         break;
       }

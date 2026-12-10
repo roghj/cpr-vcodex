@@ -1,6 +1,7 @@
 #include "HomeActivity.h"
 
 #include <Bitmap.h>
+#include <CoverSentinel.h>
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -283,8 +284,10 @@ bool showHomeShortcutAccessory(const HomeShortcutEntry& entry) {
   return entry.definition && ShortcutUiMetadata::showAccessory(*entry.definition);
 }
 
+// Lyra Vitrine shares the carousel layout, navigation and caches.
 bool isLyraCarouselTheme() {
-  return static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
+  const auto theme = static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme);
+  return theme == CrossPointSettings::UI_THEME::LYRA_CAROUSEL || theme == CrossPointSettings::UI_THEME::LYRA_VITRINE;
 }
 
 int wrapBookIndex(int index, int bookCount) {
@@ -314,8 +317,8 @@ uint32_t fnv1aU32(uint32_t hash, const uint32_t value) {
 }
 
 std::string getCarouselCenterThumbPath(const RecentBook& book) {
-  return UITheme::getCoverThumbPath(book.coverBmpPath, LyraCarouselTheme::kCenterCoverW,
-                                    LyraCarouselTheme::kCenterCoverH);
+  return UITheme::getCoverThumbPath(book.coverBmpPath, LyraCarouselTheme::centerCoverW(),
+                                    LyraCarouselTheme::centerCoverH());
 }
 
 std::string getCarouselLegacyThumbPath(const RecentBook& book) {
@@ -326,11 +329,16 @@ bool hasCarouselUsableThumb(const RecentBook& book) {
   if (book.coverBmpPath.empty()) {
     return true;
   }
+  // A failure marker left by an older firmware must not count as a thumbnail,
+  // or the carousel keeps a blank cover for that book forever.
+  const bool epubBook = FsHelpers::hasEpubExtension(book.path);
   const std::string centerCoverPath = getCarouselCenterThumbPath(book);
+  if (epubBook) CoverSentinel::removeIfStale(centerCoverPath);
   if (Storage.exists(centerCoverPath.c_str())) {
     return true;
   }
   const std::string legacyCoverPath = getCarouselLegacyThumbPath(book);
+  if (epubBook) CoverSentinel::removeIfStale(legacyCoverPath);
   return Storage.exists(legacyCoverPath.c_str());
 }
 
@@ -344,13 +352,13 @@ uint32_t hashCarouselThumbState(uint32_t hash, const RecentBook& book) {
   return fnv1aByte(hash, Storage.exists(legacyCoverPath.c_str()) ? 1 : 0);
 }
 
-uint8_t getCarouselBookProgressPercent(const RecentBook& recentBook) {
+uint8_t getProgressPercentFor(const std::string& bookId, const std::string& path) {
   const ReadingBookStats* stats = nullptr;
-  if (!recentBook.bookId.empty()) {
-    stats = READING_STATS.findBook(recentBook.bookId);
+  if (!bookId.empty()) {
+    stats = READING_STATS.findBook(bookId);
   }
   if (stats == nullptr) {
-    stats = READING_STATS.findBook(recentBook.path);
+    stats = READING_STATS.findBook(path);
   }
   if (stats == nullptr) {
     return 0;
@@ -358,10 +366,16 @@ uint8_t getCarouselBookProgressPercent(const RecentBook& recentBook) {
   return std::min<uint8_t>(stats->lastProgressPercent, 100);
 }
 
+uint8_t getCarouselBookProgressPercent(const RecentBook& recentBook) {
+  return getProgressPercentFor(recentBook.bookId, recentBook.path);
+}
+
 uint32_t getCarouselFrameHash(const std::vector<RecentBook>& books, const int centerIdx, const int screenWidth,
                               const int screenHeight, const size_t bufferSize, const bool darkMode) {
   uint32_t hash = FNV1A_OFFSET;
-  hash = fnv1aString(hash, "lyra-carousel-frame-v8-visible-books");
+  hash = fnv1aString(hash, "lyra-carousel-frame-v14-center-170");
+  // Carousel styles draw different frames from the same books.
+  hash = fnv1aU32(hash, static_cast<uint32_t>(SETTINGS.uiTheme));
   hash = fnv1aU32(hash, static_cast<uint32_t>(screenWidth));
   hash = fnv1aU32(hash, static_cast<uint32_t>(screenHeight));
   hash = fnv1aU32(hash, static_cast<uint32_t>(bufferSize));
@@ -394,6 +408,27 @@ uint32_t getCarouselFrameHash(const std::vector<RecentBook>& books, const int ce
   };
   if (bookCount >= 3) hashSideCover(books[(centerIdx + bookCount - 1) % bookCount]);
   if (bookCount >= 2) hashSideCover(books[(centerIdx + 1) % bookCount]);
+
+  if (LyraCarouselTheme::showcaseSelected()) {
+    // Lyra Vitrine also draws the second neighbour on each side and the first favourites.
+    if (bookCount >= 5) hashSideCover(books[(centerIdx + bookCount - 2) % bookCount]);
+    if (bookCount >= 4) hashSideCover(books[(centerIdx + 2) % bookCount]);
+    const auto& favorites = FAVORITES.getBooks();
+    const size_t favCount = std::min(favorites.size(), static_cast<size_t>(LyraCarouselTheme::kShowcaseFavoriteCount));
+    hash = fnv1aU32(hash, static_cast<uint32_t>(favCount));
+    for (size_t i = 0; i < favCount; ++i) {
+      hash = fnv1aString(hash, favorites[i].path);
+      hash = fnv1aString(hash, favorites[i].title);
+      hash = fnv1aString(hash, favorites[i].coverBmpPath);
+      hash = fnv1aByte(hash, getProgressPercentFor(favorites[i].bookId, favorites[i].path));
+      const std::string base = favorites[i].coverBmpPath;
+      for (const std::string& thumb :
+           {UITheme::getCoverThumbPath(base, LyraCarouselTheme::kShowcaseCoverW, LyraCarouselTheme::kShowcaseCoverH),
+            UITheme::getCoverThumbPath(base, LyraCarouselTheme::kCenterCoverW, LyraCarouselTheme::kCenterCoverH)}) {
+        hash = fnv1aByte(hash, !base.empty() && Storage.exists(thumb.c_str()) ? 1 : 0);
+      }
+    }
+  }
 
   return hash;
 }
@@ -671,6 +706,9 @@ void HomeActivity::resolveGridCoverPaths() {
 }
 
 void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect) {
+  if (!book.coverBmpPath.empty() && FsHelpers::hasEpubExtension(book.path)) {
+    CoverSentinel::removeIfStale(UITheme::getCoverThumbPath(book.coverBmpPath, height));
+  }
   if (!book.coverBmpPath.empty() && Storage.exists(UITheme::getCoverThumbPath(book.coverBmpPath, height).c_str()))
     return;
   // Only one parser lives at a time; EPUB/XTC objects exceed the stack budget.
@@ -681,6 +719,7 @@ void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoad
       return;
     }
     book.coverBmpPath = epub->getThumbBmpPath();
+    CoverSentinel::removeIfStale(epub->getThumbBmpPath(height));
     if (Storage.exists(epub->getThumbBmpPath(height).c_str())) return;
     if (!showingLoading) {
       showingLoading = true;
@@ -786,8 +825,8 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
             RenderLock lock(*this);
             {
               const CoverExtractionLoan loan(renderer);
-              generated = isLyraCarouselTheme() ? epub.generateThumbBmp(LyraCarouselTheme::kCenterCoverW,
-                                                                        LyraCarouselTheme::kCenterCoverH)
+              generated = isLyraCarouselTheme() ? epub.generateThumbBmp(LyraCarouselTheme::centerCoverW(),
+                                                                        LyraCarouselTheme::centerCoverH())
                                                 : epub.generateThumbBmp(coverHeight);
             }
           }
@@ -818,7 +857,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
           book.coverBmpPath = xtc.getThumbBmpPath();
           const bool success =
               isLyraCarouselTheme()
-                  ? xtc.generateThumbBmp(LyraCarouselTheme::kCenterCoverW, LyraCarouselTheme::kCenterCoverH) &&
+                  ? xtc.generateThumbBmp(LyraCarouselTheme::centerCoverW(), LyraCarouselTheme::centerCoverH()) &&
                         isValidBmpFile(getCarouselCenterThumbPath(book))
                   : xtc.generateThumbBmp(coverHeight) && isValidHomeCoverPath(book.coverBmpPath, coverHeight);
           if (!success && !isLyraCarouselTheme()) {
@@ -1124,6 +1163,7 @@ bool HomeActivity::renderCarouselFrame(int bookIndex) {
 void HomeActivity::invalidateResidentCarouselFrame() {
   residentCarouselFrameIndex = -1;
   residentCarouselSelectorIndex = -1;
+  residentCarouselFavoriteFocus = -1;
   residentCarouselFrameHash = 0;
   residentCarouselFrameValid = false;
 }
@@ -1199,6 +1239,7 @@ bool HomeActivity::maybePrewarmCarouselNeighbor() {
 
     const int savedFrameIndex = residentCarouselFrameIndex;
     const int savedSelectorIndex = residentCarouselSelectorIndex;
+    const int savedFavoriteFocus = residentCarouselFavoriteFocus;
     const uint32_t savedFrameHash = residentCarouselFrameHash;
     const bool savedFrameValid = residentCarouselFrameValid;
     if (!saveScreenSnapshot(renderer)) {
@@ -1213,6 +1254,7 @@ bool HomeActivity::maybePrewarmCarouselNeighbor() {
     if (restoreScreenSnapshot(renderer)) {
       residentCarouselFrameIndex = savedFrameIndex;
       residentCarouselSelectorIndex = savedSelectorIndex;
+      residentCarouselFavoriteFocus = savedFavoriteFocus;
       residentCarouselFrameHash = savedFrameHash;
       residentCarouselFrameValid = savedFrameValid;
     } else {
@@ -1300,37 +1342,56 @@ void HomeActivity::loop() {
 
   if (isLyraCarouselTheme()) {
     // Carousel navigation: Left/Right move within the focused row;
-    // Up/Down toggle between the carousel row and the shortcuts row.
-    const bool inCarouselRow = recentCount > 0 && selectorIndex < recentCount;
+    // Up/Down walk the rows: carousel, Favorites (Lyra Vitrine) and shortcuts.
+    const int favoriteCount = recentCount > 0 ? LyraCarouselTheme::visibleFavoriteCount() : 0;
+    if (favoriteFocus >= favoriteCount || selectorIndex >= recentCount) favoriteFocus = -1;
+    const bool inFavoritesRow = favoriteFocus >= 0;
+    const bool inCarouselRow = recentCount > 0 && selectorIndex < recentCount && !inFavoritesRow;
 
-    if (mappedInput.wasPressed(MappedInputManager::Button::Left)) {
-      if (inCarouselRow) {
-        selectorIndex = (selectorIndex + recentCount - 1) % recentCount;
-        requestUpdate();
+    const auto stepHorizontal = [&](const int dir) {
+      if (inFavoritesRow) {
+        favoriteFocus = (favoriteFocus + favoriteCount + dir) % favoriteCount;
+      } else if (inCarouselRow) {
+        selectorIndex = (selectorIndex + recentCount + dir) % recentCount;
       } else if (homeCount > 0) {
         const int homeIdx = selectorIndex - recentCount;
-        selectorIndex = recentCount + (homeIdx + homeCount - 1) % homeCount;
-        requestUpdate();
+        selectorIndex = recentCount + (homeIdx + homeCount + dir) % homeCount;
+      } else {
+        return;
       }
-    }
-    if (mappedInput.wasPressed(MappedInputManager::Button::Right)) {
-      if (inCarouselRow) {
-        selectorIndex = (selectorIndex + 1) % recentCount;
-        requestUpdate();
-      } else if (homeCount > 0) {
-        const int homeIdx = selectorIndex - recentCount;
-        selectorIndex = recentCount + (homeIdx + 1) % homeCount;
-        requestUpdate();
+      requestUpdate();
+    };
+    if (mappedInput.wasPressed(MappedInputManager::Button::Left)) stepHorizontal(-1);
+    if (mappedInput.wasPressed(MappedInputManager::Button::Right)) stepHorizontal(+1);
+
+    const bool down = mappedInput.wasPressed(MappedInputManager::Button::Down);
+    const bool up = mappedInput.wasPressed(MappedInputManager::Button::Up);
+    if (down || up) {
+      // Rows present, top to bottom: 0 = carousel, 1 = favourites, 2 = shortcuts.
+      int rows[3];
+      int rowCount = 0;
+      int current = 0;
+      const int currentRow = inFavoritesRow ? 1 : (inCarouselRow ? 0 : 2);
+      if (recentCount > 0) rows[rowCount++] = 0;
+      if (favoriteCount > 0) rows[rowCount++] = 1;
+      if (homeCount > 0) rows[rowCount++] = 2;
+      for (int i = 0; i < rowCount; ++i) {
+        if (rows[i] == currentRow) current = i;
       }
-    }
-    if (mappedInput.wasPressed(MappedInputManager::Button::Down) ||
-        mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-      if (inCarouselRow && homeCount > 0) {
-        lastCarouselBookIndex = selectorIndex;
-        selectorIndex = recentCount;  // land on first shortcut
-        requestUpdate();
-      } else if (!inCarouselRow && recentCount > 0) {
-        selectorIndex = wrapBookIndex(lastCarouselBookIndex, recentCount);
+      if (rowCount > 1) {
+        const int target = rows[(current + rowCount + (down ? 1 : -1)) % rowCount];
+        if (inCarouselRow) lastCarouselBookIndex = selectorIndex;
+        if (target == 0) {
+          favoriteFocus = -1;
+          selectorIndex = wrapBookIndex(lastCarouselBookIndex, recentCount);
+        } else if (target == 1) {
+          // The carousel selection stays where it was; the favourite takes the focus.
+          selectorIndex = wrapBookIndex(lastCarouselBookIndex, recentCount);
+          favoriteFocus = std::min(std::max(favoriteFocus, 0), favoriteCount - 1);
+        } else {
+          favoriteFocus = -1;
+          selectorIndex = recentCount;  // land on first shortcut
+        }
         requestUpdate();
       }
     }
@@ -1385,7 +1446,7 @@ void HomeActivity::loop() {
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    if (selectorIndex < static_cast<int>(recentBooks.size()) &&
+    if (selectorIndex < static_cast<int>(recentBooks.size()) && favoriteFocus < 0 &&
         mappedInput.getHeldTime() >= RECENT_BOOK_LONG_PRESS_MS) {
       promptRemoveSelectedBook();
       return;
@@ -1414,6 +1475,7 @@ bool HomeActivity::handleTouch() {
   // walks the focused carousel row.
   const auto swipe = mappedInput.wasSwipe();
   if (swipe != MappedInputManager::SwipeDir::None) {
+    favoriteFocus = -1;
     if (carouselTheme) {
       if (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Right) {
         // Swiping left reveals the next item (content follows the finger).
@@ -1467,7 +1529,17 @@ bool HomeActivity::handleTouch() {
       int tx = 0;
       int ty = 0;
       if (mappedInput.wasScreenTapped(tx, ty)) {
+        const int favoriteCount = LyraCarouselTheme::visibleFavoriteCount();
+        for (int i = 0; i < favoriteCount; ++i) {
+          const Rect fav = LyraCarouselTheme::favoriteRect(renderer, tileTop, i, favoriteCount);
+          if (tx >= fav.x && tx < fav.x + fav.width && ty >= fav.y && ty < fav.y + fav.height) {
+            favoriteFocus = i;
+            activateSelection();
+            return true;
+          }
+        }
         if (ty >= tileTop && ty < tileBottom) {
+          favoriteFocus = -1;
           const int column = LyraCarouselTheme::coverColumnAt(renderer, tx);
           const int center = wrapBookIndex(lastCarouselBookIndex, recentCount);
           if (column == 0) {
@@ -1503,7 +1575,7 @@ bool HomeActivity::handleTouch() {
   if (carouselTheme) {
     // Bottom icon band: a sliding window of up to five shortcuts centred on the
     // selection; geometry shared with LyraCarouselTheme::drawButtonMenu.
-    const int visibleCount = std::min(homeCount, LyraCarouselTheme::kVisibleMenuSlots);
+    const int visibleCount = std::min(homeCount, LyraCarouselTheme::visibleMenuSlots());
     const int windowStart = LyraCarouselTheme::menuWindowStart(homeCount, selectorIndex - recentCount);
     const Rect band = LyraCarouselTheme::menuBandRect(renderer);
     const int tileW = band.width / visibleCount;
@@ -1607,6 +1679,15 @@ void HomeActivity::promptRemoveSelectedBook() {
 
 void HomeActivity::activateSelection() {
   if (selectorIndex < 0) {
+    return;
+  }
+  if (favoriteFocus >= 0 && isLyraCarouselTheme()) {
+    // Lyra Vitrine's Favorites row: open the focused favourite.
+    const auto& favorites = FAVORITES.getBooks();
+    if (favoriteFocus < static_cast<int>(favorites.size())) {
+      const std::string path = favorites[favoriteFocus].path;
+      onSelectBook(path);
+    }
     return;
   }
   if (selectorIndex < static_cast<int>(recentBooks.size())) {
@@ -1771,6 +1852,10 @@ void HomeActivity::render(RenderLock&&) {
   const bool carouselTheme = isLyraCarouselTheme();
   const bool wasFirstRenderDone = firstRenderDone;
   const bool inCarouselRow = carouselTheme && selectorIndex < recentCount;
+  if (favoriteFocus >= LyraCarouselTheme::visibleFavoriteCount() || selectorIndex >= recentCount) {
+    favoriteFocus = -1;
+  }
+  LyraCarouselTheme::setFavoriteFocus(carouselTheme ? favoriteFocus : -1);
   if (inCarouselRow) {
     lastCarouselBookIndex = selectorIndex;
     scheduleCarouselCoverLoadIfNeeded();
@@ -1785,6 +1870,7 @@ void HomeActivity::render(RenderLock&&) {
     const uint32_t frameHash = getCachedCarouselFrameHash(centerIdx);
     const bool residentFrameMatches = residentCarouselFrameValid && residentCarouselFrameIndex == centerIdx &&
                                       residentCarouselSelectorIndex == selectorIndex &&
+                                      residentCarouselFavoriteFocus == favoriteFocus &&
                                       residentCarouselFrameHash == frameHash;
     if (!residentFrameMatches) {
       // Load the center frame from the SD cache directly into the frame buffer,
@@ -1804,6 +1890,7 @@ void HomeActivity::render(RenderLock&&) {
       usedCarouselFrame = true;
       residentCarouselFrameIndex = centerIdx;
       residentCarouselSelectorIndex = selectorIndex;
+      residentCarouselFavoriteFocus = favoriteFocus;
       residentCarouselFrameHash = frameHash;
       residentCarouselFrameValid = true;
     }

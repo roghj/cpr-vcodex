@@ -295,6 +295,9 @@ class GfxRenderer {
   // framebuffer ([0, panelHeight)). Writers subtract the origin and clip to the
   // extent, so they honor tiled-grayscale banding without per-pixel method calls.
   uint8_t* getWriteTarget() const { return _stripActive ? _stripBuf : frameBuffer; }
+  // Second plane of a dual-plane strip pass (text + overlay-mask images written
+  // together); nullptr outside it.
+  uint8_t* getWriteTargetMsb() const { return _stripActive ? _stripMsbBuf : nullptr; }
   int getWriteOriginY() const { return _stripActive ? _stripY0 : 0; }
   int getWriteRows() const { return _stripActive ? _stripRows : panelHeight; }
 

@@ -5,6 +5,7 @@
 #include <I18n.h>
 
 #include "CrossPointSettings.h"
+#include "FavoritesStore.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "components/UITheme.h"
@@ -14,13 +15,15 @@ namespace fui = freeink::ui;
 EpubReaderMenuActivity::EpubReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                const std::string& title, const int currentPage, const int totalPages,
                                                const int bookProgressPercent, const uint8_t currentOrientation,
-                                               const bool hasFootnotes)
+                                               const bool hasFootnotes, const std::string& bookPath)
     : UiListActivity("EpubReaderMenu", renderer, mappedInput),
       title(title),
       pendingOrientation(currentOrientation),
       currentPage(currentPage),
       totalPages(totalPages),
-      bookProgressPercent(bookProgressPercent) {
+      bookProgressPercent(bookProgressPercent),
+      bookPath(bookPath),
+      bookIsFavorite(!bookPath.empty() && FAVORITES.isFavorite(bookPath)) {
   buildMenuItems(menuItems, hasFootnotes);
   buildMenuRowItems();
 }
@@ -61,6 +64,7 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
   items.push_back({MenuAction::SCREENSHOT, StrId::STR_SCREENSHOT_BUTTON});
   items.push_back({MenuAction::DISPLAY_QR, StrId::STR_DISPLAY_QR});
   items.push_back({MenuAction::MARK_AS_FINISHED, StrId::STR_MARK_AS_FINISHED});
+  items.push_back({MenuAction::TOGGLE_FAVORITE, StrId::STR_FAVORITE_BOOK});
   items.push_back({MenuAction::GO_HOME, StrId::STR_GO_HOME_BUTTON});
   items.push_back({MenuAction::SYNC, StrId::STR_SYNC_PROGRESS});
   items.push_back({MenuAction::DELETE_CACHE, StrId::STR_DELETE_CACHE});
@@ -129,6 +133,15 @@ void EpubReaderMenuActivity::activateIndex(const int index) {
     return;
   }
 
+  if (selectedAction == MenuAction::TOGGLE_FAVORITE) {
+    // In-place checkbox: add/remove the open book from Favorites.
+    if (!bookPath.empty()) {
+      bookIsFavorite = FAVORITES.toggleBook(bookPath);
+    }
+    requestUpdate();
+    return;
+  }
+
   if (selectedAction == MenuAction::FRONTLIGHT) {
     const bool lightOn = !Frontlight.isOn();
     Frontlight.setOn(lightOn);
@@ -193,6 +206,8 @@ void EpubReaderMenuActivity::buildScreen(UiScreen& screen) {
       GUI.setCheckboxRow(menuRowItems[i], SETTINGS.darkMode);
     } else if (action == MenuAction::FRONTLIGHT) {
       GUI.setCheckboxRow(menuRowItems[i], Frontlight.isOn());
+    } else if (action == MenuAction::TOGGLE_FAVORITE) {
+      GUI.setCheckboxRow(menuRowItems[i], bookIsFavorite);
     }
   }
 

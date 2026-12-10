@@ -33,6 +33,12 @@ class FirmwareLtoTest(unittest.TestCase):
             self.assertEqual(flags["CCFLAGS"], ["-Os", "-flto"])
         self.assertEqual(env["CCFLAGS"], ["-Os"])
 
+    def test_hot_rendering_sources_are_built_for_speed(self):
+        env = FakeEnvironment(CCFLAGS=["-Os"], ARDUINO_LIB_COMPILE_FLAG="Inactive")
+        _, flags = LTO.application_lto(env, Path("lib/GfxRenderer/GfxRenderer.cpp"))
+        self.assertEqual(flags["CCFLAGS"], ["-Os", "-flto", "-O2"])
+        self.assertEqual(env["CCFLAGS"], ["-Os"])
+
     def test_custom_sdk_objects_are_not_modified(self):
         env = FakeEnvironment(CCFLAGS=["-Os"], ARDUINO_LIB_COMPILE_FLAG="Build")
         for filename in ("port.c", "flash_ops.c", "esp32-hal.cpp"):

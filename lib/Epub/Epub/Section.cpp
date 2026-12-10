@@ -43,7 +43,9 @@ namespace {
 //      upstream 45) so every existing cache rebuilds once.
 // v53: upstream spacing, indentation and paragraph continuity, retaining fork
 //      table fragments, ruby storage and highlight layout flags.
-constexpr uint8_t SECTION_FILE_VERSION = 53;
+// v54: an image whose header probe failed is laid out at its CSS size instead of
+//      being dropped; rebuild chapters cached while images were being dropped.
+constexpr uint8_t SECTION_FILE_VERSION = 54;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects
@@ -834,6 +836,10 @@ std::unique_ptr<Page> Section::loadPageDuringBuild(const int page) {
 // Read a page from the committed file at filePath (finalized section or partial from a
 // previous session). Uses a local handle so it is safe while a build holds the member
 // `file` open on the tmp .bin.
+namespace {
+std::optional<uint32_t> readVisibleTextOffsetFromOpenFile(HalFile& f, uint16_t page);
+}  // namespace
+
 std::unique_ptr<Page> Section::loadPageAt(const int page) const {
   HalFile f;
   if (!Storage.openFileForRead("SCT", filePath, f)) {
@@ -855,7 +861,10 @@ std::unique_ptr<Page> Section::loadPageAt(const int page) const {
 
   auto result = Page::deserialize(f);
   if (result) {
-    const auto visibleOffset = getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+    // Same file, still open: avoids a second open() of the section file per page load.
+    const auto visibleOffset = (build_ && static_cast<size_t>(page) < build_->lut.size())
+                                   ? build_->lut[page].visibleTextOffset
+                                   : readVisibleTextOffsetFromOpenFile(f, static_cast<uint16_t>(page));
     if (visibleOffset) result->visibleTextOffset = *visibleOffset;
   }
   return result;
@@ -1111,16 +1120,16 @@ std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex)
   return resultPage;
 }
 
-std::optional<uint32_t> Section::getVisibleTextOffsetForPage(const uint16_t page) const {
-  if (build_ && page < build_->lut.size()) {
-    return build_->lut[page].visibleTextOffset;
-  }
-
-  HalFile f;
-  if (!Storage.openFileForRead("SCT", filePath, f) || f.size() < HEADER_SIZE) {
+namespace {
+// Reads one visible-text LUT entry from an already-open section file. Shared by
+// loadPageAt (which has the file open) and getVisibleTextOffsetForPage, so a
+// page load does not pay a second path lookup + open on the SD card.
+std::optional<uint32_t> readVisibleTextOffsetFromOpenFile(HalFile& f, const uint16_t page) {
+  if (f.size() < HEADER_SIZE) {
     return std::nullopt;
   }
 
+  f.seek(0);
   uint8_t version = 0;
   serialization::readPod(f, version);
   if (version != SECTION_FILE_VERSION && version != SECTION_FILE_PARTIAL_VERSION) {
@@ -1144,6 +1153,19 @@ std::optional<uint32_t> Section::getVisibleTextOffsetForPage(const uint16_t page
   uint32_t result = 0;
   serialization::readPod(f, result);
   return result;
+}
+}  // namespace
+
+std::optional<uint32_t> Section::getVisibleTextOffsetForPage(const uint16_t page) const {
+  if (build_ && page < build_->lut.size()) {
+    return build_->lut[page].visibleTextOffset;
+  }
+
+  HalFile f;
+  if (!Storage.openFileForRead("SCT", filePath, f)) {
+    return std::nullopt;
+  }
+  return readVisibleTextOffsetFromOpenFile(f, page);
 }
 
 std::optional<uint16_t> Section::getPageForVisibleTextOffset(const uint32_t offset,

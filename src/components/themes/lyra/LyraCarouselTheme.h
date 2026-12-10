@@ -84,6 +84,15 @@ constexpr ThemeMetrics values = {.batteryWidth = 16,
 
 class LyraCarouselTheme : public LyraTheme {
  public:
+  // Classic: the original carousel (author/title and page dots under the cover,
+  // progress badge, filled icon highlight).
+  // Showcase ("Lyra Vitrine"): title/author on top, a smaller centre cover
+  // between two angled covers on each side, a "Favorites" row of three covers
+  // and a six-icon band.
+  enum class Style : uint8_t { Classic, Showcase };
+
+  explicit LyraCarouselTheme(Style style = Style::Classic) : style(style) {}
+
   static constexpr int kCenterCoverW = 340;
   static constexpr int kCenterCoverH = LyraCarouselMetrics::values.homeCoverHeight - 60;
   static constexpr int kSideCoverW = 200;
@@ -97,7 +106,26 @@ class LyraCarouselTheme : public LyraTheme {
   static constexpr int kMenuTileHeight = kMenuIconPad + kMenuIconSize + kMenuIconPad;
   static constexpr int kVisibleMenuSlots = 5;
 
+  // Showcase geometry.
+  static constexpr int kShowcaseCoverW = 170;
+  static constexpr int kShowcaseCoverH = 272;
+  static constexpr int kShowcaseMenuSlots = 6;
+  static constexpr int kShowcaseFavoriteCount = 3;
+
+  // The style picked in Settings (Lyra Carousel or Lyra Vitrine); HomeActivity
+  // uses these for thumbnails, the touch grid and the icon band.
+  static bool showcaseSelected();
+  static int centerCoverW();
+  static int centerCoverH();
+  static int visibleMenuSlots();
+
   static void setPreRenderIndex(int index);
+
+  // Lyra Vitrine's Favorites row: how many favourites are drawn, where, and
+  // which one the selector is on (-1 = the selector is not on that row).
+  static void setFavoriteFocus(int index);
+  static int visibleFavoriteCount();
+  static Rect favoriteRect(const GfxRenderer& renderer, int rectY, int index, int count);
 
   // Screen rect of the icon band drawButtonMenu() paints (it ignores the rect
   // it is handed and anchors to the bottom of the screen).
@@ -127,4 +155,8 @@ class LyraCarouselTheme : public LyraTheme {
                 bool highlightValue, const std::function<bool(int index)>& rowCompleted = nullptr) const override;
   void drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
                   bool selected) const override;
+
+ private:
+  Style style;
+  void drawShowcase(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks, int centerIdx) const;
 };

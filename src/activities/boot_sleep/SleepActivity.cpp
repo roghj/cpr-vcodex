@@ -79,13 +79,28 @@ HalDisplay::RefreshMode sleepRefreshMode() {
   return SETTINGS.cleanSleepRefresh ? HalDisplay::FULL_REFRESH : HalDisplay::HALF_REFRESH;
 }
 
+// With the X4 fast-DU shortcut (FREEINK_X4_FAST_DU_SHORTCUT) menu repaints leave
+// the panel in a more "worn" state than the stock sequence, and the wallpaper then
+// showed the last menu as a ghost. One extra full-waveform pass of the same frame
+// right before the real sleep paint drives every pixel again; it only costs about
+// a second while the device is already going to sleep.
+void extraSleepClean(const GfxRenderer& renderer) {
+#ifdef FREEINK_X4_FAST_DU_SHORTCUT
+  renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+#else
+  (void)renderer;
+#endif
+}
+
 void displaySleepBuffer(const GfxRenderer& renderer) {
   renderer.clearNextRefreshOverride();
+  extraSleepClean(renderer);
   renderer.displayBuffer(sleepRefreshMode());
 }
 
 void displaySleepGrayscaleBase(const GfxRenderer& renderer) {
   renderer.clearNextRefreshOverride();
+  extraSleepClean(renderer);
   const auto mode = sleepRefreshMode();
   if (mode == HalDisplay::FULL_REFRESH) {
     renderer.displayBuffer(HalDisplay::FULL_REFRESH);

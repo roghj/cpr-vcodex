@@ -7,6 +7,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <MemoryBudget.h>
+#include <MemoryManager.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -633,7 +634,12 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(HalFile& jpegFile, Print& b
   };
   LOG_DBG("JPG", "Converting JPEG to %s BMP (target: %dx%d)", oneBit ? "1-bit" : "2-bit", targetWidth, targetHeight);
 
-  const auto heap = MemoryBudget::snapshot();
+  auto heap = MemoryBudget::snapshot();
+  if (!MemoryBudget::hasHeap(heap, MIN_FREE_HEAP, JPEG_DECODER_SIZE)) {
+    // Evict the font/glyph caches once before giving up on this cover.
+    freeink::MemoryManager::instance().clearCaches();
+    heap = MemoryBudget::snapshot();
+  }
   if (!MemoryBudget::hasHeap(heap, MIN_FREE_HEAP, JPEG_DECODER_SIZE)) {
     LOG_ERR("JPG", "Not enough heap for JPEG decoder (%u free, %u max alloc, need %u/%u)", heap.freeHeap,
             heap.maxAllocHeap, MIN_FREE_HEAP, JPEG_DECODER_SIZE);

@@ -36,6 +36,7 @@ class GfxRenderer {
   int getScreenHeight() const { return 800; }
   int getLineHeight(int, float compression = 1.0f) const { return static_cast<int>(16 * compression + 0.5f); }
   int getFontAscenderSize(int) const { return 12; }
+  bool glyphIntersectsStrip(int, int, int, int) const { return true; }
   int getSpaceWidth(int, EpdFontFamily::Style) const { return 4; }
   int getTextAdvanceX(int, const char* text, EpdFontFamily::Style, int8_t tracking = 0,
                       BidiUtils::BidiBaseDir = BidiUtils::BidiBaseDir::AUTO,

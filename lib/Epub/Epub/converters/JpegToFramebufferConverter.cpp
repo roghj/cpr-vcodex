@@ -359,7 +359,7 @@ int jpegDrawCallback(JPEGDRAW* pDraw) {
 }  // namespace
 
 bool JpegToFramebufferConverter::getDimensionsStatic(const std::string& imagePath, ImageDimensions& out) {
-  if (!MemoryBudget::hasHeapForImageDecoder("JPG", "JPEG", JPEG_DECODER_APPROX_SIZE)) {
+  if (!reserveDecoderHeap("JPG", "JPEG", JPEG_DECODER_APPROX_SIZE)) {
     return false;
   }
 
@@ -388,7 +388,7 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
                                                      const RenderConfig& config) {
   LOG_DBG("JPG", "Decoding JPEG: %s", imagePath.c_str());
 
-  if (!MemoryBudget::hasHeapForImageDecoder("JPG", "JPEG", JPEG_DECODER_APPROX_SIZE)) {
+  if (!reserveDecoderHeap("JPG", "JPEG", JPEG_DECODER_APPROX_SIZE)) {
     return false;
   }
 
