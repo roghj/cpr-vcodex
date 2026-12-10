@@ -373,7 +373,7 @@ uint8_t getCarouselBookProgressPercent(const RecentBook& recentBook) {
 uint32_t getCarouselFrameHash(const std::vector<RecentBook>& books, const int centerIdx, const int screenWidth,
                               const int screenHeight, const size_t bufferSize, const bool darkMode) {
   uint32_t hash = FNV1A_OFFSET;
-  hash = fnv1aString(hash, "lyra-carousel-frame-v12-progress-row");
+  hash = fnv1aString(hash, "lyra-carousel-frame-v13-progress-badge");
   // Carousel styles draw different frames from the same books.
   hash = fnv1aU32(hash, static_cast<uint32_t>(SETTINGS.uiTheme));
   hash = fnv1aU32(hash, static_cast<uint32_t>(screenWidth));
