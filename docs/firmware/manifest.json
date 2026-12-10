@@ -1,17 +1,17 @@
 {
   "name": "CPR-vCodex",
-  "version": "1.6.5.7-Roghj-0.0.3",
+  "version": "1.6.5.7-Roghj-0.0.4",
   "firmwareUrl": "firmware/firmware.bin",
   "downloadUrl": "https://roghj.github.io/cpr-vcodex/firmware/firmware.bin",
-  "size": 6299440,
-  "sha256": "3f6c70eebc574a6f53cb64933c8a2d484e36280e9822cb326c3908f6bc90affd",
+  "size": 6335264,
+  "sha256": "0931c86a5449f585a29b8e83ed00fc0ffbd8395f2ae73b789479d28fc4d3ee11",
   "source": {
     "type": "github-release",
     "repo": "roghj/cpr-vcodex",
-    "tag": "1.6.5.7-Roghj-0.0.3",
-    "asset": "1.6.5.7-Roghj-0.0.3.bin",
-    "publishedAt": "2026-11-17T14:44:22Z",
-    "assetUpdatedAt": "2026-11-17T14:44:21Z"
+    "tag": "1.6.5.7-Roghj-0.0.4",
+    "asset": "1.6.5.7-Roghj-0.0.4.bin",
+    "publishedAt": "2026-12-10T18:45:24Z",
+    "assetUpdatedAt": "2026-12-10T18:45:23Z"
   },
   "devices": {
     "x4": {
@@ -19,24 +19,24 @@
       "chipFamily": "ESP32-C3",
       "environment": "gh_release",
       "path": "firmware/firmware.bin",
-      "asset": "1.6.5.7-Roghj-0.0.3.bin",
-      "downloadUrl": "https://github.com/roghj/cpr-vcodex/releases/download/1.6.5.7-Roghj-0.0.3/1.6.5.7-Roghj-0.0.3.bin",
-      "size": 6299440,
-      "sha256": "3f6c70eebc574a6f53cb64933c8a2d484e36280e9822cb326c3908f6bc90affd",
+      "asset": "1.6.5.7-Roghj-0.0.4.bin",
+      "downloadUrl": "https://github.com/roghj/cpr-vcodex/releases/download/1.6.5.7-Roghj-0.0.4/1.6.5.7-Roghj-0.0.4.bin",
+      "size": 6335264,
+      "sha256": "0931c86a5449f585a29b8e83ed00fc0ffbd8395f2ae73b789479d28fc4d3ee11",
       "appSlotSize": 6553600,
-      "assetUpdatedAt": "2026-11-17T14:44:21Z"
+      "assetUpdatedAt": "2026-12-10T18:45:23Z"
     },
     "x3": {
       "board": "x4",
       "chipFamily": "ESP32-C3",
       "environment": "gh_release",
       "path": "firmware/firmware.bin",
-      "asset": "1.6.5.7-Roghj-0.0.3.bin",
-      "downloadUrl": "https://github.com/roghj/cpr-vcodex/releases/download/1.6.5.7-Roghj-0.0.3/1.6.5.7-Roghj-0.0.3.bin",
-      "size": 6299440,
-      "sha256": "3f6c70eebc574a6f53cb64933c8a2d484e36280e9822cb326c3908f6bc90affd",
+      "asset": "1.6.5.7-Roghj-0.0.4.bin",
+      "downloadUrl": "https://github.com/roghj/cpr-vcodex/releases/download/1.6.5.7-Roghj-0.0.4/1.6.5.7-Roghj-0.0.4.bin",
+      "size": 6335264,
+      "sha256": "0931c86a5449f585a29b8e83ed00fc0ffbd8395f2ae73b789479d28fc4d3ee11",
       "appSlotSize": 7798784,
-      "assetUpdatedAt": "2026-11-17T14:44:21Z"
+      "assetUpdatedAt": "2026-12-10T18:45:23Z"
     }
   },
   "new_install_prompt_erase": false,
