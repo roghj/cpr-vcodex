@@ -216,22 +216,23 @@ void saveCoverTile(const GfxRenderer& renderer, const std::string& tilePath, con
 
 // ---- Showcase ("Lyra Vitrine") -------------------------------------------
 constexpr int kShowcaseTitleTopPad = 4;
-constexpr int kShowcaseCoverGap = 12;  // author line -> centre cover
-constexpr int kShowcaseSideGap = 6;    // centre cover <-> inner side cover
-constexpr int kShowcaseInnerW = 62;    // angled cover widths (inner, outer)
+constexpr int kShowcaseCoverGap = 8;  // author line -> centre cover
+constexpr int kShowcaseSideGap = 6;   // centre cover <-> inner side cover
+constexpr int kShowcaseInnerW = 62;   // angled cover widths (inner, outer)
 constexpr int kShowcaseOuterW = 50;
 constexpr int kShowcaseSideStep = 4;      // gap between inner and outer cover
 constexpr int kShowcaseInnerInsetY = 18;  // side covers sit inside the centre cover's height
 constexpr int kShowcaseOuterInsetY = 30;
 constexpr int kShowcaseFarEdgePercent = 88;  // far edge height vs near edge (perspective)
-constexpr int kShowcaseSectionGap = 16;      // centre cover -> "Favorites"
-constexpr int kShowcaseFavW = 120;
-constexpr int kShowcaseFavH = 180;
-constexpr int kShowcaseFavGap = 16;
-constexpr int kShowcaseProgressInset = 8;  // progress bar inset from the cover edge
-constexpr int kShowcaseProgressH = 8;
-constexpr int kShowcaseFavProgressInset = 6;
-constexpr int kShowcaseFavProgressH = 6;
+constexpr int kShowcaseSectionGap = 6;       // progress row -> "Favorites"
+constexpr int kShowcaseFavW = 130;
+constexpr int kShowcaseFavH = 196;
+constexpr int kShowcaseFavGap = 14;
+constexpr int kProgressFontId = UI_10_FONT_ID;  // bold "47%" next to the bar
+constexpr int kShowcaseProgressGap = 6;         // cover bottom -> progress row
+constexpr int kShowcaseProgressTextGap = 8;     // bar -> percentage text
+constexpr int kShowcaseProgressH = 10;
+constexpr int kShowcaseFavProgressH = 8;
 
 int favoriteFocus = -1;  // favourite under the selector (Showcase), -1 = none
 constexpr int kShowcaseMaxAngledW = 96;
@@ -241,6 +242,7 @@ struct ShowcaseLayout {
   int authorY;
   int coverX;
   int coverY;
+  int progressY;
   int labelY;
   int favY;
 };
@@ -252,8 +254,9 @@ ShowcaseLayout showcaseLayout(const GfxRenderer& renderer, const int rectY) {
   l.authorY = l.titleY + lineH + 2;
   l.coverX = (renderer.getScreenWidth() - LyraCarouselTheme::kShowcaseCoverW) / 2;
   l.coverY = l.authorY + lineH + kShowcaseCoverGap;
-  l.labelY = l.coverY + LyraCarouselTheme::kShowcaseCoverH + kShowcaseSectionGap;
-  l.favY = l.labelY + lineH + 6;
+  l.progressY = l.coverY + LyraCarouselTheme::kShowcaseCoverH + kShowcaseProgressGap;
+  l.labelY = l.progressY + renderer.getLineHeight(kProgressFontId) + kShowcaseSectionGap;
+  l.favY = l.labelY + lineH + 4;
   return l;
 }
 
@@ -403,19 +406,21 @@ bool drawFlatCover(GfxRenderer& renderer, const std::string& coverBmpPath, const
   return drawn;
 }
 
-// Reading progress as a bar along the bottom edge of a cover: white backing
-// with a black frame, filled from the left. Drawn after the cover tile is
-// pasted, so it is never baked into the tile cache.
-void drawCoverProgressBar(GfxRenderer& renderer, const int coverX, const int coverY, const int coverW, const int coverH,
-                          const int percent, const int inset, const int barH) {
-  const int barW = coverW - 2 * inset;
-  if (barW < 8) return;
-  const int barX = coverX + inset;
-  const int barY = coverY + coverH - inset - barH;
-  renderer.fillRect(barX - 1, barY - 1, barW + 2, barH + 2, false);
-  renderer.drawRect(barX - 1, barY - 1, barW + 2, barH + 2, true);
-  const int fillW = barW * std::clamp(percent, 0, 100) / 100;
-  if (fillW > 0) renderer.fillRect(barX, barY, fillW, barH, true);
+// Reading progress row drawn under a cover: a thin outlined bar filled in
+// black from the left, with the percentage in bold on its right. Drawn after
+// the cover tile is pasted, so it is never baked into the tile cache.
+void drawProgressRow(GfxRenderer& renderer, const int x, const int y, const int w, const int percent, const int barH) {
+  const int pct = std::clamp(percent, 0, 100);
+  const std::string text = std::to_string(pct) + "%";
+  const int textW = renderer.getTextWidth(kProgressFontId, text.c_str(), EpdFontFamily::BOLD);
+  const int lineH = renderer.getLineHeight(kProgressFontId);
+  renderer.drawText(kProgressFontId, x + w - textW, y, text.c_str(), true, EpdFontFamily::BOLD);
+  const int barW = w - textW - kShowcaseProgressTextGap;
+  if (barW < 12) return;
+  const int barY = y + (lineH - barH) / 2;
+  renderer.drawRect(x, barY, barW, barH, true);
+  const int fillW = (barW - 2) * pct / 100;
+  if (fillW > 0) renderer.fillRect(x + 1, barY + 1, fillW, barH - 2, true);
 }
 
 void drawAngledOutline(GfxRenderer& renderer, const int x, const int w, const int* colTop, const int* colH) {
@@ -526,8 +531,7 @@ void LyraCarouselTheme::drawShowcase(GfxRenderer& renderer, const Rect rect, con
   if (!drawFlatCover(renderer, center.coverBmpPath, l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH)) {
     drawCarouselPlaceholder(renderer, l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH);
   }
-  drawCoverProgressBar(renderer, l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH, getBookProgressPercent(center),
-                       kShowcaseProgressInset, kShowcaseProgressH);
+  drawProgressRow(renderer, l.coverX, l.progressY, kShowcaseCoverW, getBookProgressPercent(center), kShowcaseProgressH);
 
   // Favorites: the first three, in the user's order.
   const auto& favorites = FAVORITES.getBooks();
@@ -543,9 +547,8 @@ void LyraCarouselTheme::drawShowcase(GfxRenderer& renderer, const Rect rect, con
       const std::string favTitle = renderer.truncatedText(SMALL_FONT_ID, favorites[i].title.c_str(), kShowcaseFavW - 8);
       renderer.drawText(SMALL_FONT_ID, favX + 4, l.favY + 44, favTitle.c_str(), true);
     }
-    drawCoverProgressBar(renderer, favX, l.favY, kShowcaseFavW, kShowcaseFavH,
-                         getProgressPercentFor(favorites[i].bookId, favorites[i].path), kShowcaseFavProgressInset,
-                         kShowcaseFavProgressH);
+    drawProgressRow(renderer, favX, l.favY + kShowcaseFavH + kShowcaseProgressGap, kShowcaseFavW,
+                    getProgressPercentFor(favorites[i].bookId, favorites[i].path), kShowcaseFavProgressH);
     favX += kShowcaseFavW + kShowcaseFavGap;
   }
 }

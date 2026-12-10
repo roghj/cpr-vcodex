@@ -107,8 +107,8 @@ class LyraCarouselTheme : public LyraTheme {
   static constexpr int kVisibleMenuSlots = 5;
 
   // Showcase geometry.
-  static constexpr int kShowcaseCoverW = 200;
-  static constexpr int kShowcaseCoverH = 320;
+  static constexpr int kShowcaseCoverW = 170;
+  static constexpr int kShowcaseCoverH = 272;
   static constexpr int kShowcaseMenuSlots = 6;
   static constexpr int kShowcaseFavoriteCount = 3;
 
