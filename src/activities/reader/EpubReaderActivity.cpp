@@ -3022,9 +3022,12 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
     const int gh = renderer.getDisplayHeight();
     const int gwBytes = renderer.getDisplayWidthBytes();
     const size_t planeBytes = static_cast<size_t>(gwBytes) * gh;
-    // A4 also redraws status-bar bitmaps in this pass; raw image writers only
-    // support a single target. Keep those pages on the existing path as well.
-    const bool dualTextPlanes = needsTextGrayscale && !pageHasImages && !BoardConfig::isEegoA4() &&
+    // A4 also redraws status-bar bitmaps in this pass, and absolute-gray image
+    // pages need per-plane polarity: both keep the original two-pass path.
+    // Overlay-mask pages with images now share one pass too: DirectPixelWriter
+    // writes both planes (getWriteTargetMsb), halving the image decode/blit work.
+    const bool dualTextPlanes = (needsTextGrayscale || pageHasImages) && !absoluteImageGrayscale &&
+                                !BoardConfig::isEegoA4() &&
                                 grayscale.encoding == HalDisplay::GrayscaleEncoding::OverlayMasks;
     const auto renderTextStrip = [&](uint8_t* lsb, uint8_t* msb, int y, int rows) {
       renderer.beginTextGrayscaleStripTargets(lsb, msb, y, rows);
