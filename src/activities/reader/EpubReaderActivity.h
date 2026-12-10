@@ -207,6 +207,15 @@ class EpubReaderActivity final : public Activity {
   int lastSavedSpineIndex = -1;
   int lastSavedPage = -1;
   int lastSavedPageCount = -1;
+  struct PendingProgress {
+    bool active = false;
+    int spineIndex = 0;
+    int page = 0;
+    int pageCount = 0;
+    std::optional<uint32_t> offset;
+    unsigned long firstMs = 0;
+    unsigned long lastMs = 0;
+  } pendingProgress;
   uint16_t buildViewportWidth = 0;
   uint16_t buildViewportHeight = 0;
   bool buildHeapPaused = false;
@@ -240,7 +249,13 @@ class EpubReaderActivity final : public Activity {
   // Remember the current page's content offset (plus the page-count ratio) so a
   // re-paginated chapter can reopen on the same text.
   void rememberCurrentLayoutPosition();
-  bool saveProgress(int spineIndex, int currentPage, int pageCount);
+  // deferWrite: only the page-render path uses it. Stats and the in-memory
+  // "last saved" markers update at once; the progress file itself is written by
+  // flushPendingProgress() once the reader is idle (or on exit/sleep), so the
+  // atomic FAT write never sits between two page turns.
+  bool saveProgress(int spineIndex, int currentPage, int pageCount, bool deferWrite = false);
+  bool writeProgressNow(int spineIndex, int currentPage, int pageCount, std::optional<uint32_t> offset);
+  void flushPendingProgress();
   // Jump to a percentage of the book (0-100), mapping it to spine and page.
   void jumpToPercent(int percent);
   // Live section position, or the values cached before a child screen
