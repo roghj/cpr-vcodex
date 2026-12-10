@@ -42,6 +42,8 @@ class HomeActivity final : public Activity {
   int lastCarouselBookIndex = 0;
   int residentCarouselFrameIndex = -1;
   int residentCarouselSelectorIndex = -1;
+  int residentCarouselFavoriteFocus = -1;
+  int favoriteFocus = -1;  // Lyra Vitrine: favourite under the selector, -1 = none
   uint32_t residentCarouselFrameHash = 0;
   bool residentCarouselFrameValid = false;
   int cachedCarouselFrameHashIndex = -1;

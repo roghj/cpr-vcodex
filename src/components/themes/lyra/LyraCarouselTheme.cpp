@@ -118,18 +118,22 @@ void drawCarouselPlaceholder(GfxRenderer& renderer, int x, int y, int maxW, int 
   renderer.drawIcon(CoverIcon, x + maxW / 2 - 16, y + 8, 32, 32);
 }
 
-uint8_t getBookProgressPercent(const RecentBook& recentBook) {
+uint8_t getProgressPercentFor(const std::string& bookId, const std::string& path) {
   const ReadingBookStats* stats = nullptr;
-  if (!recentBook.bookId.empty()) {
-    stats = READING_STATS.findBook(recentBook.bookId);
+  if (!bookId.empty()) {
+    stats = READING_STATS.findBook(bookId);
   }
   if (stats == nullptr) {
-    stats = READING_STATS.findBook(recentBook.path);
+    stats = READING_STATS.findBook(path);
   }
   if (stats == nullptr) {
     return 0;
   }
   return std::min<uint8_t>(stats->lastProgressPercent, 100);
+}
+
+uint8_t getBookProgressPercent(const RecentBook& recentBook) {
+  return getProgressPercentFor(recentBook.bookId, recentBook.path);
 }
 
 void drawProgressBadge(GfxRenderer& renderer, const RecentBook& book, const int coverX, const int coverY,
@@ -221,9 +225,15 @@ constexpr int kShowcaseInnerInsetY = 18;  // side covers sit inside the centre c
 constexpr int kShowcaseOuterInsetY = 30;
 constexpr int kShowcaseFarEdgePercent = 88;  // far edge height vs near edge (perspective)
 constexpr int kShowcaseSectionGap = 16;      // centre cover -> "Favorites"
-constexpr int kShowcaseFavW = 100;
-constexpr int kShowcaseFavH = 150;
-constexpr int kShowcaseFavGap = 18;
+constexpr int kShowcaseFavW = 120;
+constexpr int kShowcaseFavH = 180;
+constexpr int kShowcaseFavGap = 16;
+constexpr int kShowcaseProgressInset = 8;  // progress bar inset from the cover edge
+constexpr int kShowcaseProgressH = 8;
+constexpr int kShowcaseFavProgressInset = 6;
+constexpr int kShowcaseFavProgressH = 6;
+
+int favoriteFocus = -1;  // favourite under the selector (Showcase), -1 = none
 constexpr int kShowcaseMaxAngledW = 96;
 
 struct ShowcaseLayout {
@@ -393,6 +403,21 @@ bool drawFlatCover(GfxRenderer& renderer, const std::string& coverBmpPath, const
   return drawn;
 }
 
+// Reading progress as a bar along the bottom edge of a cover: white backing
+// with a black frame, filled from the left. Drawn after the cover tile is
+// pasted, so it is never baked into the tile cache.
+void drawCoverProgressBar(GfxRenderer& renderer, const int coverX, const int coverY, const int coverW, const int coverH,
+                          const int percent, const int inset, const int barH) {
+  const int barW = coverW - 2 * inset;
+  if (barW < 8) return;
+  const int barX = coverX + inset;
+  const int barY = coverY + coverH - inset - barH;
+  renderer.fillRect(barX - 1, barY - 1, barW + 2, barH + 2, false);
+  renderer.drawRect(barX - 1, barY - 1, barW + 2, barH + 2, true);
+  const int fillW = barW * std::clamp(percent, 0, 100) / 100;
+  if (fillW > 0) renderer.fillRect(barX, barY, fillW, barH, true);
+}
+
 void drawAngledOutline(GfxRenderer& renderer, const int x, const int w, const int* colTop, const int* colH) {
   for (int c = 0; c < w; ++c) {
     renderer.drawPixel(x + c, colTop[c], true);
@@ -501,6 +526,8 @@ void LyraCarouselTheme::drawShowcase(GfxRenderer& renderer, const Rect rect, con
   if (!drawFlatCover(renderer, center.coverBmpPath, l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH)) {
     drawCarouselPlaceholder(renderer, l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH);
   }
+  drawCoverProgressBar(renderer, l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH, getBookProgressPercent(center),
+                       kShowcaseProgressInset, kShowcaseProgressH);
 
   // Favorites: the first three, in the user's order.
   const auto& favorites = FAVORITES.getBooks();
@@ -516,11 +543,28 @@ void LyraCarouselTheme::drawShowcase(GfxRenderer& renderer, const Rect rect, con
       const std::string favTitle = renderer.truncatedText(SMALL_FONT_ID, favorites[i].title.c_str(), kShowcaseFavW - 8);
       renderer.drawText(SMALL_FONT_ID, favX + 4, l.favY + 44, favTitle.c_str(), true);
     }
+    drawCoverProgressBar(renderer, favX, l.favY, kShowcaseFavW, kShowcaseFavH,
+                         getProgressPercentFor(favorites[i].bookId, favorites[i].path), kShowcaseFavProgressInset,
+                         kShowcaseFavProgressH);
     favX += kShowcaseFavW + kShowcaseFavGap;
   }
 }
 
 void LyraCarouselTheme::setPreRenderIndex(int index) { lastCarouselSelectorIndex = index; }
+
+void LyraCarouselTheme::setFavoriteFocus(const int index) { favoriteFocus = index; }
+
+int LyraCarouselTheme::visibleFavoriteCount() {
+  if (!showcaseSelected()) return 0;
+  return std::min(FAVORITES.getCount(), kShowcaseFavoriteCount);
+}
+
+Rect LyraCarouselTheme::favoriteRect(const GfxRenderer& renderer, const int rectY, const int index, const int count) {
+  const ShowcaseLayout l = showcaseLayout(renderer, rectY);
+  const int rowW = count * kShowcaseFavW + (count - 1) * kShowcaseFavGap;
+  const int x = (renderer.getScreenWidth() - rowW) / 2 + index * (kShowcaseFavW + kShowcaseFavGap);
+  return Rect{x, l.favY, kShowcaseFavW, kShowcaseFavH};
+}
 
 Rect LyraCarouselTheme::menuBandRect(const GfxRenderer& renderer) {
   const int screenW = renderer.getScreenWidth();
@@ -625,8 +669,15 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
       coverRendered = coverBufferStored;
     }
     const ShowcaseLayout l = showcaseLayout(renderer, rect.y);
+    // Pre-rendered frames pass a selector outside the carousel row, so they
+    // never carry the favourite's selection border.
+    const bool favoriteFocused = inCarouselRow && favoriteFocus >= 0 && favoriteFocus < visibleFavoriteCount();
     renderer.drawRoundedRect(l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH,
-                             inCarouselRow ? kSelectionLineW : kThinOutlineW, kCornerRadius, true);
+                             inCarouselRow && !favoriteFocused ? kSelectionLineW : kThinOutlineW, kCornerRadius, true);
+    if (favoriteFocused) {
+      const Rect f = favoriteRect(renderer, rect.y, favoriteFocus, visibleFavoriteCount());
+      renderer.drawRoundedRect(f.x, f.y, f.width, f.height, kSelectionLineW, kCornerRadius, true);
+    }
     return;
   }
 
@@ -687,6 +738,11 @@ void LyraCarouselTheme::drawCarouselBorder(GfxRenderer& renderer, Rect rect, boo
   // so drawing the same thin line again would be a no-op that wastes time).
   if (!inCarouselRow) return;
   if (style == Style::Showcase) {
+    if (favoriteFocus >= 0 && favoriteFocus < visibleFavoriteCount()) {
+      const Rect f = favoriteRect(renderer, rect.y, favoriteFocus, visibleFavoriteCount());
+      renderer.drawRoundedRect(f.x, f.y, f.width, f.height, kSelectionLineW, kCornerRadius, true);
+      return;
+    }
     const ShowcaseLayout l = showcaseLayout(renderer, rect.y);
     renderer.drawRoundedRect(l.coverX, l.coverY, kShowcaseCoverW, kShowcaseCoverH, kSelectionLineW, kCornerRadius,
                              true);

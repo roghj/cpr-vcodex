@@ -121,6 +121,12 @@ class LyraCarouselTheme : public LyraTheme {
 
   static void setPreRenderIndex(int index);
 
+  // Lyra Vitrine's Favorites row: how many favourites are drawn, where, and
+  // which one the selector is on (-1 = the selector is not on that row).
+  static void setFavoriteFocus(int index);
+  static int visibleFavoriteCount();
+  static Rect favoriteRect(const GfxRenderer& renderer, int rectY, int index, int count);
+
   // Screen rect of the icon band drawButtonMenu() paints (it ignores the rect
   // it is handed and anchors to the bottom of the screen).
   static Rect menuBandRect(const GfxRenderer& renderer);
