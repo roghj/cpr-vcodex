@@ -199,6 +199,19 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
   const bool scanning = renderer.isFontCacheScanning();
   const int ascender = renderer.getFontAscenderSize(fontId);
 
+  // Tiled grayscale re-renders the whole page once per 80-row band. A line that
+  // lies entirely outside the active band cannot draw anything there, so skip it
+  // before the per-word work (bidi probe, UTF-8 walk, kerning, glyph lookups) that
+  // renderChar's per-glyph culling would otherwise repeat for every band. The
+  // vertical margin of one extra line height on each side covers ruby text,
+  // superscripts, descenders and a taller fallback font. No-op outside strip mode.
+  if (!scanning) {
+    const int lineHeight = renderer.getLineHeight(fontId);
+    if (!renderer.glyphIntersectsStrip(0, y - lineHeight, renderer.getScreenWidth(), y + 2 * lineHeight)) {
+      return;
+    }
+  }
+
   // Resolve ruby positions. Layout (extractLine) has already reserved extraStartOffset on the
   // left and extraEndOffset on the right, so the centered rubyX is always within the page margins.
   struct RubyDrawInfo {
