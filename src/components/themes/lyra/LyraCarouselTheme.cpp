@@ -230,8 +230,8 @@ constexpr int kShowcaseInnerInsetY = 18;  // side covers sit inside the centre c
 constexpr int kShowcaseOuterInsetY = 30;
 constexpr int kShowcaseFarEdgePercent = 88;  // far edge height vs near edge (perspective)
 constexpr int kShowcaseSectionGap = 10;      // centre cover -> "Favorites"
-constexpr int kShowcaseFavW = 134;
-constexpr int kShowcaseFavH = 200;
+constexpr int kShowcaseFavW = 144;
+constexpr int kShowcaseFavH = 216;
 constexpr int kShowcaseFavGap = 12;
 
 int favoriteFocus = -1;  // favourite under the selector (Showcase), -1 = none
