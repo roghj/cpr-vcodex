@@ -66,6 +66,16 @@
 #include "util/ScreenshotUtil.h"
 #include "util/TaskWatchdog.h"
 
+// TEMPORARY (branch medicao-desempenho): page timings go to the SD event log
+// (/.crosspoint/cpr-vcodex-logs) because the X4 has no usable serial port.
+#include "util/CprVcodexLogs.h"
+#define PERF_LOG(fmt, ...)                                    \
+  do {                                                        \
+    char perfBuf_[420];                                       \
+    snprintf(perfBuf_, sizeof(perfBuf_), fmt, ##__VA_ARGS__); \
+    CPR_VCODEX_LOG_EVENT("perf", perfBuf_);                   \
+  } while (false)
+
 namespace {
 // Long Confirm press: the fork's page-mark toggle threshold, now shared by every
 // SETTINGS.longPressMenuFunction action that fires from a held Confirm.
@@ -2452,7 +2462,9 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   updateBookmarkFlag();
 
   {
+    const auto perfLoadStart = millis();
     auto loadedPage = section->loadPage(section->currentPage);
+    const auto perfLoadMs = millis() - perfLoadStart;
     if (loadedPage && !resolveVisibleHighlights(loadedPage, allowHighlightBuild)) {
       section.reset();
       renderSectionLoadFailure();
@@ -2497,6 +2509,9 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     const auto start = millis();
     renderContents(page, orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft);
     LOG_DBG("ERS", "Rendered page in %dms", millis() - start);
+    PERF_LOG("page load=%lums render_contents=%lums images=%d aa=%d", static_cast<unsigned long>(perfLoadMs),
+             static_cast<unsigned long>(millis() - start), page->hasImages() ? 1 : 0,
+             SETTINGS.textAntiAliasing ? 1 : 0);
     lastRenderCompleteMs = millis();
     pluginSession.rendered(getProgressBasisPoints());
   }
@@ -3088,13 +3103,13 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
       renderer.cleanupGrayscaleWithFrameBuffer();
       const auto tEnd = millis();
 
-      LOG_DBG("ERS",
-              "Page render (tiled async): prewarm=%lums bw_render=%lums display=%lums gray_render=%lums "
-              "wait=%lums gray_write=%lums gray_display=%lums cleanup=%lums total=%lums "
-              "(planes buffered: %d) dual=%d heap=%u max_alloc=%u",
-              tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, tGrayRender - tDisplay, tWait - tGrayRender,
-              tGrayWrite - tWait, tGrayDisplay - tGrayWrite, tEnd - tGrayDisplay, tEnd - t0, msbPlaneBuf ? 2 : 1,
-              dualTextPlanes && msbPlaneBuf ? 1 : 0, grayFreeHeap, grayMaxAlloc);
+      PERF_LOG(
+          "Page render (tiled async): prewarm=%lums bw_render=%lums display=%lums gray_render=%lums "
+          "wait=%lums gray_write=%lums gray_display=%lums cleanup=%lums total=%lums "
+          "(planes buffered: %d) dual=%d heap=%u max_alloc=%u",
+          tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, tGrayRender - tDisplay, tWait - tGrayRender,
+          tGrayWrite - tWait, tGrayDisplay - tGrayWrite, tEnd - tGrayDisplay, tEnd - t0, msbPlaneBuf ? 2 : 1,
+          dualTextPlanes && msbPlaneBuf ? 1 : 0, grayFreeHeap, grayMaxAlloc);
     } else {
       const size_t stripBytes = static_cast<size_t>(gwBytes) * STRIP_ROWS;
       auto scratch = makeUniqueNoThrow<uint8_t[]>(stripBytes);
@@ -3155,13 +3170,13 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
         const auto tCleanup = millis();
 
         const auto tEnd = millis();
-        LOG_DBG("ERS",
-                "Page render (tiled): prewarm=%lums bw_render=%lums display=%lums wait_alloc=%lums "
-                "gray_render_upload=%lums gray_lsb_or_dual=%lums gray_msb=%lums gray_display=%lums "
-                "cleanup=%lums total=%lums dual=%d heap=%u max_alloc=%u",
-                tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, tGrayStart - tDisplay, tGrayMsb - tGrayStart,
-                tGrayLsb - tGrayStart, tGrayMsb - tGrayLsb, tGrayDisplay - tGrayMsb, tCleanup - tGrayDisplay, tEnd - t0,
-                msbScratch ? 1 : 0, grayFreeHeap, grayMaxAlloc);
+        PERF_LOG(
+            "Page render (tiled): prewarm=%lums bw_render=%lums display=%lums wait_alloc=%lums "
+            "gray_render_upload=%lums gray_lsb_or_dual=%lums gray_msb=%lums gray_display=%lums "
+            "cleanup=%lums total=%lums dual=%d heap=%u max_alloc=%u",
+            tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, tGrayStart - tDisplay, tGrayMsb - tGrayStart,
+            tGrayLsb - tGrayStart, tGrayMsb - tGrayLsb, tGrayDisplay - tGrayMsb, tCleanup - tGrayDisplay, tEnd - t0,
+            msbScratch ? 1 : 0, grayFreeHeap, grayMaxAlloc);
       }
     }
   } else {
@@ -3192,15 +3207,15 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
       const auto tBwRestore = millis();
 
       const auto tEnd = millis();
-      LOG_DBG("ERS",
-              "Page render: prewarm=%lums bw_render=%lums display=%lums bw_store=%lums "
-              "gray_lsb=%lums gray_msb=%lums gray_display=%lums bw_restore=%lums total=%lums",
-              tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, tBwStore - tDisplay, tGrayLsb - tBwStore,
-              tGrayMsb - tGrayLsb, tGrayDisplay - tGrayMsb, tBwRestore - tGrayDisplay, tEnd - t0);
+      PERF_LOG(
+          "Page render: prewarm=%lums bw_render=%lums display=%lums bw_store=%lums "
+          "gray_lsb=%lums gray_msb=%lums gray_display=%lums bw_restore=%lums total=%lums",
+          tPrewarm - t0, tBwRender - tPrewarm, tDisplay - tBwRender, tBwStore - tDisplay, tGrayLsb - tBwStore,
+          tGrayMsb - tGrayLsb, tGrayDisplay - tGrayMsb, tBwRestore - tGrayDisplay, tEnd - t0);
     } else {
       const auto tEnd = millis();
-      LOG_DBG("ERS", "Page render: prewarm=%lums bw_render=%lums display=%lums total=%lums", tPrewarm - t0,
-              tBwRender - tPrewarm, tDisplay - tBwRender, tEnd - t0);
+      PERF_LOG("Page render: prewarm=%lums bw_render=%lums display=%lums total=%lums", tPrewarm - t0,
+               tBwRender - tPrewarm, tDisplay - tBwRender, tEnd - t0);
     }
   }
 }
