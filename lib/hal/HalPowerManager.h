@@ -22,6 +22,7 @@ class HalPowerManager {
 
   enum LockMode { None, NormalSpeed };
   LockMode currentLockMode = None;
+  int lockCount = 0;  // Active Lock instances; guarded by modeMutex
   SemaphoreHandle_t modeMutex = nullptr;  // Protect access to currentLockMode
 
  public:

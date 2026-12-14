@@ -1034,6 +1034,8 @@ void setup() {
   allowSleepAt = millis() + 2000;
 }
 
+static unsigned long idleResumeLogUntil = 0;  // millis() until which slow loops are logged after a long idle
+
 void loop() {
   static unsigned long maxLoopDuration = 0;
   const unsigned long loopStartTime = millis();
@@ -1108,6 +1110,17 @@ void loop() {
   static unsigned long lastActivityTime = millis();
   if (gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity() || halTiltSensor.hadActivity() ||
       activityManager.preventAutoSleep()) {
+    // Diagnostic for "slow after hours idle": record how long the device sat idle and the CPU/heap state at the
+    // moment it was touched again (only for idle gaps >= 10 min, so the log stays tiny).
+    const unsigned long idleGapMs = millis() - lastActivityTime;
+    if (idleGapMs >= 600000UL) {
+      char msg[128];
+      snprintf(msg, sizeof(msg), "resume idle=%lus cpu=%uMHz heap=%u maxAlloc=%u", idleGapMs / 1000UL,
+               static_cast<unsigned>(getCpuFrequencyMhz()), static_cast<unsigned>(ESP.getFreeHeap()),
+               static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      CPR_VCODEX_LOG_EVENT("IDLE", msg);
+      idleResumeLogUntil = millis() + 30000UL;
+    }
     lastActivityTime = millis();         // Reset inactivity timer
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
   }
@@ -1276,6 +1289,13 @@ void loop() {
   const unsigned long activityDuration = millis() - activityStartTime;
 
   const unsigned long loopDuration = millis() - loopStartTime;
+  // For 30 s after a long idle, log every loop pass slower than 300 ms (what the loop spent it on, CPU speed).
+  if (idleResumeLogUntil != 0 && millis() < idleResumeLogUntil && loopDuration > 300) {
+    char msg[128];
+    snprintf(msg, sizeof(msg), "slow loop %lums activity=%lums cpu=%uMHz heap=%u", loopDuration, activityDuration,
+             static_cast<unsigned>(getCpuFrequencyMhz()), static_cast<unsigned>(ESP.getFreeHeap()));
+    CPR_VCODEX_LOG_EVENT("IDLE", msg);
+  }
   if (loopDuration > maxLoopDuration) {
     maxLoopDuration = loopDuration;
     if (maxLoopDuration > 50) {

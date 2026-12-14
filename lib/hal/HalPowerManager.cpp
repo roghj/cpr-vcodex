@@ -194,25 +194,21 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
 }
 
 HalPowerManager::Lock::Lock() {
+  // Counted rather than exclusive: the render task and the main task can both need full speed at once. An ignored
+  // second lock used to let the first holder's release drop the CPU to LOW_POWER_FREQ while the other was still
+  // working, which showed up as long freezes after the device had been idle.
   xSemaphoreTake(powerManager.modeMutex, portMAX_DELAY);
-  // Current limitation: only one lock at a time
-  if (powerManager.currentLockMode != None) {
-    LOG_ERR("PWR", "Lock already held, ignore");
-    valid = false;
-  } else {
-    powerManager.currentLockMode = NormalSpeed;
-    valid = true;
-  }
+  powerManager.lockCount++;
+  powerManager.currentLockMode = NormalSpeed;
+  valid = true;
   xSemaphoreGive(powerManager.modeMutex);
-  if (valid) {
-    // Immediately restore normal CPU frequency if currently in low-power mode
-    powerManager.setPowerSaving(false);
-  }
+  // Immediately restore normal CPU frequency if currently in low-power mode
+  powerManager.setPowerSaving(false);
 }
 
 HalPowerManager::Lock::~Lock() {
   xSemaphoreTake(powerManager.modeMutex, portMAX_DELAY);
-  if (valid) {
+  if (valid && powerManager.lockCount > 0 && --powerManager.lockCount == 0) {
     powerManager.currentLockMode = None;
   }
   xSemaphoreGive(powerManager.modeMutex);
