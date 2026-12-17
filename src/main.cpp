@@ -1118,7 +1118,7 @@ void loop() {
       snprintf(msg, sizeof(msg), "resume idle=%lus cpu=%uMHz heap=%u maxAlloc=%u", idleGapMs / 1000UL,
                static_cast<unsigned>(getCpuFrequencyMhz()), static_cast<unsigned>(ESP.getFreeHeap()),
                static_cast<unsigned>(ESP.getMaxAllocHeap()));
-      CPR_VCODEX_LOG_EVENT("IDLE", msg);
+      CprVcodexLogs::appendDiag("IDLE", msg);
       idleResumeLogUntil = millis() + 30000UL;
     }
     lastActivityTime = millis();         // Reset inactivity timer
@@ -1294,7 +1294,7 @@ void loop() {
     char msg[128];
     snprintf(msg, sizeof(msg), "slow loop %lums activity=%lums cpu=%uMHz heap=%u", loopDuration, activityDuration,
              static_cast<unsigned>(getCpuFrequencyMhz()), static_cast<unsigned>(ESP.getFreeHeap()));
-    CPR_VCODEX_LOG_EVENT("IDLE", msg);
+    CprVcodexLogs::appendDiag("IDLE", msg);
   }
   if (loopDuration > maxLoopDuration) {
     maxLoopDuration = loopDuration;

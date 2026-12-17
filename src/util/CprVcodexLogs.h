@@ -11,6 +11,11 @@ const char* getLogDir();
 void appendEvent(const char* category, const char* message);
 void appendEvent(const char* category, const std::string& message);
 
+// Always-compiled diagnostic log (also in release builds): /.crosspoint/cpr-vcodex-logs/diag.log. Size-capped
+// (rotates to diag.old.log at ~24 KB) and skips an immediate repeat of the same line. Use only for rare, high-value
+// failures (never in render/input hot paths that can fire every frame).
+void appendDiag(const char* category, const char* message);
+
 bool writeReport(const char* prefix, const std::string& body, std::string* outPath = nullptr);
 
 }  // namespace CprVcodexLogs

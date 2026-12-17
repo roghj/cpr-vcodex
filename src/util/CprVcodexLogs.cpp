@@ -5,6 +5,7 @@
 #include <Logging.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -53,6 +54,39 @@ void appendEvent(const char* category, const char* message) {
   if (message && message[0] != '\0') {
     file.write(reinterpret_cast<const uint8_t*>(message), strlen(message));
   }
+  file.write(static_cast<uint8_t>('\n'));
+  file.flush();
+  file.close();
+}
+
+void appendDiag(const char* category, const char* message) {
+  static constexpr char DIAG_FILE[] = "/.crosspoint/cpr-vcodex-logs/diag.log";
+  static constexpr char DIAG_OLD_FILE[] = "/.crosspoint/cpr-vcodex-logs/diag.old.log";
+  static constexpr size_t DIAG_MAX_BYTES = 24 * 1024;
+  static char lastLine[96] = {};
+
+  char line[160];
+  snprintf(line, sizeof(line), "%s: %s", category ? category : "LOG", message ? message : "");
+  // Dedupe on the text without the timestamp so a retry loop cannot flood the card.
+  if (strncmp(lastLine, line, sizeof(lastLine) - 1) == 0) return;
+  strncpy(lastLine, line, sizeof(lastLine) - 1);
+
+  ensureLogDir();
+  HalFile file = Storage.open(DIAG_FILE, O_WRITE | O_CREAT | O_APPEND);
+  if (!file) return;
+  const size_t size = file.size();
+  if (size > DIAG_MAX_BYTES) {
+    file.close();
+    Storage.remove(DIAG_OLD_FILE);
+    Storage.rename(DIAG_FILE, DIAG_OLD_FILE);
+    file = Storage.open(DIAG_FILE, O_WRITE | O_CREAT | O_APPEND);
+    if (!file) return;
+  }
+
+  char prefix[40];
+  snprintf(prefix, sizeof(prefix), "[up %lus] ", static_cast<unsigned long>(millis() / 1000UL));
+  file.write(reinterpret_cast<const uint8_t*>(prefix), strlen(prefix));
+  file.write(reinterpret_cast<const uint8_t*>(line), strlen(line));
   file.write(static_cast<uint8_t>('\n'));
   file.flush();
   file.close();

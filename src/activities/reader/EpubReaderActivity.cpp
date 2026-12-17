@@ -65,6 +65,7 @@
 #include "util/CompletedBookMover.h"
 #include "util/ScreenshotUtil.h"
 #include "util/TaskWatchdog.h"
+#include "util/CprVcodexLogs.h"
 
 namespace {
 // Long Confirm press: the fork's page-mark toggle threshold, now shared by every
@@ -2461,6 +2462,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
     if (!loadedPage) {
       LOG_ERR("ERS", "Failed to load page from SD - clearing section cache");
+      CprVcodexLogs::appendDiag("ERS", "page load from SD failed; clearing section cache");
       automaticPageTurnActive = false;
       const bool giveUp = ++pageLoadRetryCount > MAX_PAGE_LOAD_RETRIES;
       section->abandonBuild();
@@ -3263,6 +3265,14 @@ void EpubReaderActivity::renderSectionLoadFailure() {
   }
 
   const auto heap = MemoryBudget::snapshot();
+  {
+    // Release builds have no serial/event logs, so keep a tiny SD record of why the "X" screen appeared.
+    char msg[112];
+    snprintf(msg, sizeof(msg), "section load failed spine=%d page=%d free=%u maxAlloc=%u", currentSpineIndex,
+             section ? section->currentPage : -1, static_cast<unsigned>(heap.freeHeap),
+             static_cast<unsigned>(heap.maxAllocHeap));
+    CprVcodexLogs::appendDiag("ERS", msg);
+  }
   LOG_DBG("ERS", "Rendering minimal page-load failure screen (free=%u maxAlloc=%u)", heap.freeHeap, heap.maxAllocHeap);
 
   renderer.clearScreen();
