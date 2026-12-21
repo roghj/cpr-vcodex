@@ -47,6 +47,7 @@
 #include "activities/apps/SleepAppActivity.h"
 #include "activities/apps/SyncDayActivity.h"
 #include "activities/plugins/PluginCatalogActivity.h"  // anyPluginInstalled()
+#include "util/CprVcodexLogs.h"
 #include "activities/settings/ClockSyncActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
@@ -486,7 +487,19 @@ void pruneCarouselFrameCache(const std::vector<RecentBook>& books, const int scr
 }
 
 constexpr const char* CAROUSEL_SCREEN_SNAPSHOT_PATH = "/.crosspoint/home-carousel-screen.tmp";
-constexpr unsigned long CAROUSEL_PREWARM_IDLE_MS = 500;
+// Pre-warming blocks the loop for the duration of a frame render plus two 48 KB SD
+// transfers, so it must not start right after Home appears (that read as a freeze
+// on return, mostly on Lyra Vitrine, which draws five covers and the favourites).
+constexpr unsigned long CAROUSEL_PREWARM_IDLE_MS = 2500;
+constexpr unsigned long HOME_SLOW_LOG_MS = 400;
+
+void logHomeSlow(const char* what, const unsigned long startMs) {
+  const unsigned long elapsed = millis() - startMs;
+  if (elapsed < HOME_SLOW_LOG_MS) return;
+  char msg[64];
+  std::snprintf(msg, sizeof(msg), "%s took %lu ms", what, elapsed);
+  CprVcodexLogs::appendDiag("HOME", msg);
+}
 
 // Pre-rendering a neighbour frame draws into the framebuffer, which holds the
 // Home screen currently on the panel. Park those bytes on SD and put them back
@@ -758,6 +771,7 @@ void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoad
 }
 
 void HomeActivity::loadRecentCovers(int coverHeight) {
+  const unsigned long loadStartMs = millis();
   recentsLoading = true;
   // The first home render can cache a placeholder while thumbnails are still missing.
   // Drop that cache before generating covers so the next render reads the fresh BMPs.
@@ -893,6 +907,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
 
   recentsLoaded = true;
   recentsLoading = false;
+  logHomeSlow("loadRecentCovers", loadStartMs);
   if (needsRefresh) {
     if (isLyraCarouselTheme()) {
       carouselFramesReady = false;
@@ -1247,7 +1262,9 @@ bool HomeActivity::maybePrewarmCarouselNeighbor() {
       return false;
     }
 
+    const unsigned long prewarmStartMs = millis();
     renderCarouselFrame(idx);
+    logHomeSlow("carousel prewarm render", prewarmStartMs);
     LyraCarouselTheme::setPreRenderIndex(centerIdx);
     invalidateCarouselFrameHash();
 
@@ -1875,8 +1892,12 @@ void HomeActivity::render(RenderLock&&) {
     if (!residentFrameMatches) {
       // Load the center frame from the SD cache directly into the frame buffer,
       // or render it fresh (and cache to SD). No intermediate slot allocation.
+      const unsigned long frameStartMs = millis();
       if (!loadCarouselFrameFromStorage(centerIdx)) {
         renderCarouselFrame(centerIdx);
+        logHomeSlow("carousel frame render (cache miss)", frameStartMs);
+      } else {
+        logHomeSlow("carousel frame load", frameStartMs);
       }
     }
 
