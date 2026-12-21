@@ -1231,6 +1231,12 @@ void HomeActivity::preRenderCarouselFrames() {
 }
 
 bool HomeActivity::maybePrewarmCarouselNeighbor() {
+  // diag.log showed each Vitrine neighbour frame taking ~4 s to pre-render (angled covers resampled
+  // on first draw), freezing input for seconds after returning Home. Render on demand there instead.
+  if (LyraCarouselTheme::showcaseSelected()) {
+    carouselPrewarmDone = true;
+    return false;
+  }
   if (carouselPrewarmDone || !isLyraCarouselTheme() || !firstRenderDone || !recentsLoaded || recentsLoading ||
       !carouselFramesReady || recentBooks.size() < 2) {
     return false;
