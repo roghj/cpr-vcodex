@@ -670,7 +670,7 @@ void setup() {
 
   {
     // Boot marker in the always-on diag log: proves this build writes it and shows why the chip restarted
-    // (3=sw reset, 4=panic, 5-8=watchdogs, 1=power on, 5=deep sleep wake).
+    // (1=power on, 3=sw reset, 4=panic, 5/6/7=watchdogs, 8=deep sleep wake).
     char msg[96];
     snprintf(msg, sizeof(msg), "boot reset_reason=%d heap=%u maxAlloc=%u", static_cast<int>(esp_reset_reason()),
              static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
